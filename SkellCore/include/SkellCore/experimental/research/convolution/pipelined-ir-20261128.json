@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "scope": "original experimental convolution; not production or commercial equivalence",
+  "parent": "355a76675ff16c1dd39ea5a73a389558850baeee",
+  "tests": {
+    "new_optimized": 3,
+    "new_sanitized": 3,
+    "original_prepared_bank_optimized": 1,
+    "repeat_frames_per_path": 109048,
+    "repeat_max_abs": 9.71445e-17,
+    "long_frames_per_path": 318017,
+    "long_max_abs": 2.42861e-17,
+    "partition_max_abs": 0
+  },
+  "timing": [
+    {
+      "rate": 48000,
+      "calls": 3750,
+      "old_seconds": 0.572665919,
+      "new_seconds": 0.275806346,
+      "old_misses": 25,
+      "new_misses": 1
+    },
+    {
+      "rate": 96000,
+      "calls": 7500,
+      "old_seconds": 2.11279493,
+      "new_seconds": 0.84711124,
+      "old_misses": 436,
+      "new_misses": 72
+    },
+    {
+      "rate": 192000,
+      "calls": 15000,
+      "old_seconds": 6.89752814,
+      "new_seconds": 1.9159503,
+      "old_misses": 9623,
+      "new_misses": 381
+    }
+  ],
+  "recorded": {
+    "conditions": 6,
+    "maximum_abs": 1.249000902703301e-16,
+    "maximum_relative_rms": 8.716712806853591e-16
+  },
+  "status": "failed sustained callback gate; opt-in only"
+}
