@@ -39,20 +39,21 @@ inline Impulse shapeIR(const Impulse& ir,double fs,const IRShape& s={}) {
 // Queue latest request during input fade / old-tail drain. At most two engines
 // run concurrently. Tail drain includes a conservative extra 4096 zero frames
 // to clear both partition tiers before reusing an idle bank.
-class PreparedIRBank {
+template<class Engine=skell::research::NativeStereoIR>
+class PreparedIRBankT {
 public:
-    PreparedIRBank()=default;
-    PreparedIRBank(const PreparedIRBank&)=delete;
-    PreparedIRBank& operator=(const PreparedIRBank&)=delete;
-    PreparedIRBank(PreparedIRBank&&)=delete;
-    PreparedIRBank& operator=(PreparedIRBank&&)=delete;
+    PreparedIRBankT()=default;
+    PreparedIRBankT(const PreparedIRBankT&)=delete;
+    PreparedIRBankT& operator=(const PreparedIRBankT&)=delete;
+    PreparedIRBankT(PreparedIRBankT&&)=delete;
+    PreparedIRBankT& operator=(PreparedIRBankT&&)=delete;
     static constexpr unsigned bufferingLatency=0, maxBanks=3, none=maxBanks;
     static constexpr std::size_t maxTotalTaps=1920000, drainGuard=4096;
     void prepare(const std::vector<Impulse>& irs,double fs,double fadeMs=20.) {
         if(irs.empty()||irs.size()>maxBanks||!std::isfinite(fs)||fs<8000.||fs>192000.||!std::isfinite(fadeMs)||fadeMs<1.||fadeMs>200.)throw std::invalid_argument("IR bank configuration");
         std::size_t total=0;for(const auto& ir:irs){if(ir.empty()||ir.size()>maxTotalTaps-total)throw std::invalid_argument("IR bank memory budget");total+=ir.size();}
-        std::array<std::unique_ptr<skell::research::NativeStereoIR>,maxBanks> next{};std::array<std::size_t,maxBanks> lens{};
-        for(unsigned j=0;j<irs.size();++j){next[j]=std::make_unique<skell::research::NativeStereoIR>(irs[j]);lens[j]=irs[j].size();}
+        std::array<std::unique_ptr<Engine>,maxBanks> next{};std::array<std::size_t,maxBanks> lens{};
+        for(unsigned j=0;j<irs.size();++j){next[j]=std::make_unique<Engine>(irs[j]);lens[j]=irs[j].size();}
         banks_=std::move(next);lengths_=lens;count_=static_cast<unsigned>(irs.size());fadeFrames_=std::max<std::size_t>(1,std::size_t(std::lround(fs*fadeMs*.001)));active_=requested_=0;incoming_=retiring_=none;fadePos_=drain_=0;
     }
     bool request(unsigned index) noexcept {if(index>=count_)return false;requested_=index;return true;}
@@ -67,7 +68,7 @@ public:
         if(incoming_!=none){
             const double w=double(++fadePos_)/double(fadeFrames_);
             const auto a=banks_[active_]->tick({x[0]*(1.-w),x[1]*(1.-w)}),b=banks_[incoming_]->tick({x[0]*w,x[1]*w});
-            if(fadePos_==fadeFrames_){retiring_=active_;drain_=lengths_[retiring_]+drainGuard;active_=incoming_;incoming_=none;}
+            if(fadePos_==fadeFrames_){retiring_=active_;drain_=lengths_[retiring_]+guard(lengths_[retiring_]);active_=incoming_;incoming_=none;}
             return {a[0]+b[0],a[1]+b[1]};
         }
         auto y=banks_[active_]->tick(x);
@@ -76,8 +77,12 @@ public:
     }
     void process(const IRFrame* in,IRFrame* out,std::size_t n) noexcept {if(!in||!out)return;for(std::size_t i=0;i<n;++i)out[i]=tick(in[i]);}
 private:
-    std::array<std::unique_ptr<skell::research::NativeStereoIR>,maxBanks> banks_{};std::array<std::size_t,maxBanks> lengths_{};
+    template<class E> static auto guardFor(std::size_t n,int) noexcept -> decltype(E::drainFrames(n)) {return E::drainFrames(n);}
+    template<class> static std::size_t guardFor(std::size_t,long) noexcept {return drainGuard;}
+    static std::size_t guard(std::size_t n) noexcept {return std::max(drainGuard,guardFor<Engine>(n,0));}
+    std::array<std::unique_ptr<Engine>,maxBanks> banks_{};std::array<std::size_t,maxBanks> lengths_{};
     unsigned count_=0,active_=none,requested_=none,incoming_=none,retiring_=none;
     std::size_t fadeFrames_=0,fadePos_=0,drain_=0;
 };
+using PreparedIRBank=PreparedIRBankT<>;
 }
