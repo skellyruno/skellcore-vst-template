@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "parent": "027f64fc5511eb23f5db71b69c5fc3918dc8293a",
+  "scope": "original experimental convolution; no commercial equivalence",
+  "ci_prior": {
+    "failed_tests": 2,
+    "total": 58,
+    "local_fma_reproduction": true
+  },
+  "validation": {
+    "optimized": 4,
+    "sanitized": 4,
+    "shared_test_oracle_max_abs": 3.07913e-17,
+    "cross_backend_max_abs": 2.08167e-17,
+    "same_backend_partition_max": 0
+  },
+  "multi_instance": {
+    "rate": 192000,
+    "block": 512,
+    "instances": 4,
+    "ir_seconds": 3,
+    "input_seconds": 5,
+    "old_peak_rss_kib": 320600,
+    "shared_peak_rss_kib": 202984,
+    "old_immutable_bytes": 160605440,
+    "new_immutable_bytes": 40151360,
+    "old_prepare_cpu_s": 1.41870758,
+    "new_prepare_cpu_s": 0.241699588,
+    "old_process_cpu_s": 4.96892922,
+    "new_process_cpu_s": 4.69615094,
+    "old_cpu_misses": 755,
+    "new_cpu_misses": 595,
+    "callbacks": 1875
+  },
+  "state": {
+    "version": 1,
+    "rate_tests": 4,
+    "max_taps": 1920000,
+    "render_parity": 0,
+    "host_integration": false
+  },
+  "status": "experimental, callback gate failed, Windows SSE2 runtime pending"
+}

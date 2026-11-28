@@ -2,6 +2,10 @@
 #include "NativeStereoIR.h"
 #include <memory>
 #include <cstring>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <emmintrin.h>
+#define SKELL_IR_VECTOR_SSE2 1
+#endif
 #if (defined(__GNUC__) || defined(__clang__)) && defined(__x86_64__) && !defined(_MSC_VER)
 #include <immintrin.h>
 #define SKELL_IR_VECTOR_AVX2 1
@@ -10,7 +14,7 @@ namespace skellcore::experimental::convolution {
 // Four-block pipeline: capture, forward FFT, convolution, inverse FFT.
 // Each FFT and spectral dot product is divided across the entire block.
 // No callback allocation; coefficients prepared off-thread.
-template<unsigned Group,bool AllowVector> class VectorTier {
+template<unsigned Group,bool AllowVector,bool ForceSSE2> class VectorTier {
     struct C {
         double re=0.,im=0.;
         C()=default;C(double a,double b=0.):re(a),im(b){}
@@ -35,9 +39,30 @@ template<unsigned Group,bool AllowVector> class VectorTier {
     };
     const std::size_t b,n,f,p,slots,budget,group;
     const double invN;
-    std::vector<std::size_t> rev;
-    std::vector<C> roots;
-    std::vector<Matrix> h;
+public:
+    // Shared immutable FFT roots, permutation and route spectra. Prepared off-thread.
+    struct Plan {
+        const std::size_t b,n,f,p;
+        std::vector<std::size_t> rev;
+        std::vector<C> roots;
+        std::vector<Matrix> h;
+        Plan(const std::vector<T>& ir,std::size_t start,std::size_t end,std::size_t size)
+            :b(size),n(2*b),f(b+1),p((end-start+b-1)/b),rev(n),roots(b),h(f*p){
+            for(std::size_t i=1;i<n;++i)rev[i]=(rev[i/2]/2)+(i%2)*b;
+            for(std::size_t i=0;i<b;++i){const auto t=-2*std::acos(-1.)*double(i)/double(n);roots[i]={std::cos(t),std::sin(t)};}
+            skell::research::FFT fft(n);std::vector<skell::research::Complex> work(n);
+            for(std::size_t k=0;k<p;++k)for(unsigned route=0;route<4;++route){
+                std::fill(work.begin(),work.end(),skell::research::Complex{});for(std::size_t j=0;j<b&&start+k*b+j<end;++j)work[j]=ir[start+k*b+j][route];
+                fft.run(work.data(),false);for(std::size_t j=0;j<f;++j)h[j*p+k][(route%2)*2+route/2]={work[j].real(),work[j].imag()};
+            }
+        }
+        std::size_t bytes() const noexcept {return rev.capacity()*sizeof(std::size_t)+roots.capacity()*sizeof(C)+h.capacity()*sizeof(Matrix);}
+    };
+private:
+    const std::shared_ptr<const Plan> plan;
+    const std::vector<std::size_t>& rev;
+    const std::vector<C>& roots;
+    const std::vector<Matrix>& h;
     std::vector<Pair> x;
     std::vector<unsigned char> valid;
     std::vector<Pair> sum,inverseInput;
@@ -72,6 +97,27 @@ template<unsigned Group,bool AllowVector> class VectorTier {
     __attribute__((target("avx2"))) static void vectorBins(const Matrix* h,const Pair* x,const unsigned char* valid,Pair* sum,std::size_t p,std::size_t slots,std::size_t s,std::size_t first,std::size_t end,bool full) noexcept {
         if(full)for(auto i=first;i<end;++i)sum[i]=vectorDot<true>(h+i*p,x+i*slots,valid,p,slots,s);
         else for(auto i=first;i<end;++i)sum[i]=vectorDot<false>(h+i*p,x+i*slots,valid,p,slots,s);
+    }
+#endif
+#if defined(SKELL_IR_VECTOR_SSE2)
+    static __m128d mulSSE2(C h,C x) noexcept {
+        const auto v=_mm_set_pd(h.im,h.re);
+        const auto a=_mm_mul_pd(v,_mm_set1_pd(x.re));
+        const auto b=_mm_mul_pd(_mm_shuffle_pd(v,v,1),_mm_set_pd(x.im,-x.im));
+        return _mm_add_pd(a,b);
+    }
+    template<bool Full> static Pair sseDot(const Matrix* a,const Pair* z,const unsigned char* valid,std::size_t p,std::size_t slots,std::size_t s) noexcept {
+        auto l=_mm_setzero_pd(),r=l;
+        for(std::size_t k=0;k<p;++k){if(Full||valid[s]){
+            const auto& m=a[k];const auto& t=z[s];
+            l=_mm_add_pd(l,_mm_add_pd(mulSSE2(m[0],t.l),mulSSE2(m[2],t.r)));
+            r=_mm_add_pd(r,_mm_add_pd(mulSSE2(m[1],t.l),mulSSE2(m[3],t.r)));
+        }s=s?s-1:slots-1;}
+        alignas(16) double a1[2],a2[2];_mm_store_pd(a1,l);_mm_store_pd(a2,r);return {{a1[0],a1[1]},{a2[0],a2[1]}};
+    }
+    static void sseBins(const Matrix* h,const Pair* x,const unsigned char* valid,Pair* sum,std::size_t p,std::size_t slots,std::size_t s,std::size_t first,std::size_t end,bool full) noexcept {
+        if(full)for(auto i=first;i<end;++i)sum[i]=sseDot<true>(h+i*p,x+i*slots,valid,p,slots,s);
+        else for(auto i=first;i<end;++i)sum[i]=sseDot<false>(h+i*p,x+i*slots,valid,p,slots,s);
     }
 #endif
     Bins bins=scalarBins;
@@ -115,18 +161,14 @@ template<unsigned Group,bool AllowVector> class VectorTier {
         },b);
     }
 public:
-    VectorTier(const std::vector<T>& ir,std::size_t start,std::size_t end,std::size_t size)
-        :b(size),n(2*b),f(b+1),p((end-start+b-1)/b),slots(p+1),budget(log2(n)+3),group(std::min<std::size_t>(b,Group)),invN(1./double(n)),rev(n),roots(b),h(f*p),x(f*slots),valid(slots),sum(f),inverseInput(f),capture(b),forwardInput(b),ready(b),nextReady(b),overlap(b),forward(n),inverse(n){
-#if defined(SKELL_IR_VECTOR_AVX2)
-        if constexpr(AllowVector)if(__builtin_cpu_supports("avx2"))bins=vectorBins;
+    VectorTier(std::shared_ptr<const Plan> shared,std::size_t offset=0)
+        :b(shared->b),n(shared->n),f(shared->f),p(shared->p),slots(p+1),budget(log2(n)+3),group(std::min<std::size_t>(b,Group)),invN(1./double(n)),plan(std::move(shared)),rev(plan->rev),roots(plan->roots),h(plan->h),x(f*slots),valid(slots),sum(f),inverseInput(f),capture(b),forwardInput(b),ready(b),nextReady(b),overlap(b),forward(n),inverse(n),fill(offset%b){
+#if defined(SKELL_IR_VECTOR_SSE2)
+        if constexpr(AllowVector)bins=sseBins;
 #endif
-        for(std::size_t i=1;i<n;++i)rev[i]=(rev[i/2]/2)+(i%2)*b;
-        for(std::size_t i=0;i<b;++i){const auto t=-2*std::acos(-1.)*double(i)/double(n);roots[i]={std::cos(t),std::sin(t)};}
-        skell::research::FFT fft(n);std::vector<skell::research::Complex> work(n);
-        for(std::size_t k=0;k<p;++k)for(unsigned route=0;route<4;++route){
-            std::fill(work.begin(),work.end(),skell::research::Complex{});for(std::size_t j=0;j<b&&start+k*b+j<end;++j)work[j]=ir[start+k*b+j][route];
-            fft.run(work.data(),false);for(std::size_t j=0;j<f;++j)h[j*p+k][(route%2)*2+route/2]={work[j].real(),work[j].imag()};
-        }
+#if defined(SKELL_IR_VECTOR_AVX2)
+        if constexpr(AllowVector&&!ForceSSE2)if(__builtin_cpu_supports("avx2"))bins=vectorBins;
+#endif
     }
     S tick(S s) noexcept {
         const auto out=ready[fill];capture[fill]=s;captured=captured||s[0]!=0.||s[1]!=0.;
@@ -146,7 +188,7 @@ public:
         return out;
     }
 };
-template<unsigned Group=64,bool AllowVector=true> class VectorStereoIR {
+template<unsigned Group=64,bool AllowVector=true,bool ForceSSE2=false> class VectorStereoIR {
     static_assert(Group==4||Group==8||Group==16||Group==32||Group==64);
 public:
     using Frame=skell::research::Stereo;
@@ -156,31 +198,50 @@ public:
         std::size_t b=16;while(b<65536&&taps>32*b)b*=8;const auto partitions=(taps>4*b?(taps-4*b+b-1)/b:0);
         return partitions?(partitions+5)*b-taps:0;
     }
-    explicit VectorStereoIR(const std::vector<Tap>& ir){
+    using Tier=VectorTier<Group,AllowVector,ForceSSE2>;
+    struct Plan {
+        std::vector<std::pair<std::size_t,Tap>> head;
+        std::vector<std::shared_ptr<const typename Tier::Plan>> tiers;
+        std::size_t immutableBytes() const noexcept {std::size_t bytes=head.capacity()*sizeof(typename decltype(head)::value_type);for(const auto& t:tiers)bytes+=t->bytes();return bytes;}
+    };
+    static std::shared_ptr<const Plan> preparePlan(const std::vector<Tap>& ir){
         if(ir.empty()||ir.size()>1920000)throw std::invalid_argument("IR length");
         for(auto t:ir)for(auto v:t)if(!std::isfinite(v)||std::abs(v)>64.)throw std::invalid_argument("IR samples");
-        for(std::size_t i=0;i<std::min<std::size_t>(64,ir.size());++i)if(ir[i]!=Tap{})head.emplace_back(i,ir[i]);
+        auto plan=std::make_shared<Plan>();
+        for(std::size_t i=0;i<std::min<std::size_t>(64,ir.size());++i)if(ir[i]!=Tap{})plan->head.emplace_back(i,ir[i]);
         for(std::size_t b=16,begin=64;begin<ir.size();b*=8,begin=4*b){
             const auto end=std::min(ir.size(),b>=65536?ir.size():32*b);
             bool any=false;for(std::size_t i=begin;i<end&&!any;++i)any=ir[i]!=Tap{};
-            if(any)tiers.emplace_back(std::make_unique<VectorTier<Group,AllowVector>>(ir,begin,end,b));
+            if(any)plan->tiers.emplace_back(std::make_shared<const typename Tier::Plan>(ir,begin,end,b));
         }
+        return plan;
+    }
+    explicit VectorStereoIR(const std::vector<Tap>& ir):VectorStereoIR(preparePlan(ir)){}
+    // Share only immutable data. The offset represents a silent pre-history,
+    // not output delay. Each instance has independent histories and ownership.
+    explicit VectorStereoIR(std::shared_ptr<const Plan> prepared,std::size_t offset=0):plan(std::move(prepared)){
+        if(!plan)throw std::invalid_argument("missing IR plan");
+        for(const auto& tier:plan->tiers)tiers.emplace_back(std::make_unique<Tier>(tier,offset));
     }
     Frame tick(Frame s) noexcept {
         for(auto& v:s)if(!std::isfinite(v)||std::abs(v)>64.)v=0.;
         hist[pos]=s;Frame out{};
-        for(const auto& entry:head){const auto& t=entry.second;const auto& a=hist[(pos+64-entry.first)%64];out[0]+=t[0]*a[0]+t[1]*a[1];out[1]+=t[2]*a[0]+t[3]*a[1];}
+        for(const auto& entry:plan->head){const auto& t=entry.second;const auto& a=hist[(pos+64-entry.first)%64];out[0]+=t[0]*a[0]+t[1]*a[1];out[1]+=t[2]*a[0]+t[3]*a[1];}
         pos=(pos+1)%64;
         for(auto& tier:tiers){const auto v=tier->tick(s);out[0]+=v[0];out[1]+=v[1];}return out;
     }
     void process(const Frame* in,Frame* out,std::size_t count) noexcept {for(std::size_t i=0;i<count;++i)out[i]=tick(in[i]);}
 private:
-    std::vector<std::pair<std::size_t,Tap>> head;
+    const std::shared_ptr<const Plan> plan;
     std::array<Frame,64> hist{};std::size_t pos=0;
-    std::vector<std::unique_ptr<VectorTier<Group,AllowVector>>> tiers;
+    std::vector<std::unique_ptr<Tier>> tiers;
 };
 }
 
 #if defined(SKELL_IR_VECTOR_AVX2)
 #undef SKELL_IR_VECTOR_AVX2
+#endif
+
+#if defined(SKELL_IR_VECTOR_SSE2)
+#undef SKELL_IR_VECTOR_SSE2
 #endif

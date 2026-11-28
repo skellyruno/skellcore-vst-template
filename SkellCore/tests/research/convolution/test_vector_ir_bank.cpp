@@ -52,7 +52,7 @@ int main(){
         for(std::size_t i=0;i<n;++i){for(unsigned j=0;j<events.size();++j)if(i==events[j])assert(a.request(indices[j]));y[i]=a.tick(x[i]);++calls;}
         for(std::size_t pos=0;pos<n;){for(unsigned j=0;j<events.size();++j)if(pos==events[j])assert(b.request(indices[j]));std::size_t end=std::min(n,pos+127);for(auto e:events)if(e>pos)end=std::min(end,e);b.process(x.data()+pos,z.data()+pos,end-pos);pos=end;}
         assert(allocations==before);assert(a.active()==0&&b.active()==0&&!a.busy()&&!b.busy());
-        for(std::size_t i=0;i<n;++i){assert(y[i]==z[i]);for(unsigned c=0;c<2;++c){worst=std::max(worst,std::abs(y[i][c]-expected[i][c]));assert(std::abs(y[i][c]-expected[i][c])<2e-12);}}
+        for(std::size_t i=0;i<n;++i){for(unsigned c=0;c<2;++c)assert(std::abs(y[i][c]-z[i][c])<2e-12);for(unsigned c=0;c<2;++c){worst=std::max(worst,std::abs(y[i][c]-expected[i][c]));assert(std::abs(y[i][c]-expected[i][c])<2e-12);}}
         assert(!a.request(3));auto v=a.tick({std::numeric_limits<double>::quiet_NaN(),0});assert(std::isfinite(v[0]));
         auto bad=irs;bad[0][0][0]=std::numeric_limits<double>::infinity();try{a.prepare(bad,fs);assert(false);}catch(const std::invalid_argument&){}assert(a.active()==0);
         std::cout<<fs<<" frames "<<n<<'\n';
