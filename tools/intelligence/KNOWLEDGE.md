@@ -8,3 +8,6 @@ Source: https://github.com/ArkestrM/vibe-sound-pro/tree/841d3734e814a3958d7c9deb
 - `plan` combines explicit profile resolution with existing offline generation.
 - `test` runs 17 assertions. The same pure functions passed 17/17 in the development JS runtime. No native audio or FL host validation.
 These are optional off-thread developer tools. No change to shipping plugin states, DSP or UI. External host attestations are input contracts, not cryptographic proof. Manual URLs are stored only and not fetched.
+
+## Direct upstream code integration
+`python tools/intelligence/scan_plugins.py "C:\Program Files\Common Files\VST3" --vibe-source /path/to/vibe-sound-pro/vibe_sound/vst_scanner/scanner.py` explicitly invokes the original upstream `VSTScanner._create_plugin_info` from the exact pinned source blob 60195ff63b32099e09edc211829c67d315c56153. A separate bounded walker handles VST3 bundles, DLL discovery leads, duplicate roots, links/junctions, permission errors, depth, time and entry limits. Without --vibe-source the scanner needs only standard Python. No plugin binaries load, no filename guess authorizes processing, no upstream source is redistributed. Run `python tools/intelligence/test_scan_plugins.py` for local regression tests.
