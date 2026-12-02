@@ -1,6 +1,6 @@
 # Shared preset workflow
 
-Opt-in JUCE header: include/SkellCore/PresetWorkflow.h.
+Opt-in JUCE header: SkellCore/include/SkellCore/PresetWorkflow.h. Include as <SkellCore/PresetWorkflow.h>.
 
 Normal saves should use an editor-owned AlertWindow, prepareNamedDialog, enterModalState with an asynchronous completion callback, and namedSaveTarget against the plugin's existing managed preset directory. Keep the existing serializer and extension. Never run a nested modal loop. Retain the dialog object until dismissal, protect callbacks with Component::SafePointer, and defer destruction until the callback returns.
 
