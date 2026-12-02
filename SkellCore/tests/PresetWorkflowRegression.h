@@ -1,5 +1,6 @@
 #pragma once
 #include <SkellCore/PresetWorkflow.h>
+#include <SkellCore/PresetWriteWorker.h>
 
 namespace skellcore::presets::tests {
 // Actual JUCE File API test. All files are private, unique temporary fixtures.
@@ -24,6 +25,30 @@ inline juce::Result testTargets(){
         if(namedSaveTarget(root,"Song",ext,invalid)!=juce::File{})return juce::Result::fail(juce::String("invalid bank: ")+invalid);
     if(namedSaveTarget(root,"Song","../test")!=juce::File{})return juce::Result::fail("invalid extension");
     if(selectedSaveTarget(root,ext)!=juce::File{}||selectedSaveTarget({},ext)!=juce::File{})return juce::Result::fail("invalid selection");
+    // Two independent processor-owned workers may choose the same name. They
+    // must save both snapshots without overwriting either; dropping an editor
+    // ticket does not cancel the accepted write. Destruction joins the worker.
+    PresetWriteWorker::Ticket a,b,invalid;
+    {
+        PresetWriteWorker left,right;
+        a=left.submit(root,"Concurrent",ext,"", "snapshot A");
+        b=right.submit(root,"Concurrent",ext,"", "snapshot B");
+        if(!a||!b)return juce::Result::fail("worker submit");
+    }
+    if(!a->ready()||!b->ready()||a->file==b->file||a->file.loadFileAsString()!="snapshot A"||b->file.loadFileAsString()!="snapshot B")return juce::Result::fail("worker join/duplicate/snapshot");
+    {
+        PresetWriteWorker worker;
+        auto dropped=worker.submit(root,"Closed editor",ext,"", "saved after close");
+        if(!dropped)return juce::Result::fail("closed editor submit");
+        dropped.reset();
+    }
+    if(root.getChildFile("Closed editor.skelltest").loadFileAsString()!="saved after close")return juce::Result::fail("dropped ticket lost save");
+    {
+        PresetWriteWorker worker;
+        invalid=worker.submit(root,"CON",ext,"", "rejected");
+        if(!invalid||worker.submit(root,"Empty",ext,"", ""))return juce::Result::fail("invalid request");
+    }
+    if(!invalid->ready()||invalid->file!=juce::File{})return juce::Result::fail("worker failure completion");
     return juce::Result::ok();
 }
 } // namespace skellcore::presets::tests

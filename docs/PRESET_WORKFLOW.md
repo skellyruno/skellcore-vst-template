@@ -6,7 +6,7 @@ Normal saves should use an editor-owned AlertWindow, prepareNamedDialog, enterMo
 
 For explicit import/export, retain an embeddedChooser in a unique_ptr, call launchAsync with chooserFlags, and styleEmbeddedChooser immediately afterward with the plugin's palette. Validate the selected path using selectedSaveTarget on save, reject an empty target, and keep full preset-format validation on import.
 
-No filesystem work on the audio callback. These helpers do not move serialization or directory access off the message thread. Slow network/cloud folders and large preset files may still stall. Duplicate names get unique filenames; this is not an interprocess exclusive reservation. No preset format, factory program, automation ID, or DSP change is required.
+No filesystem work on the audio callback. Named saves can now offload filename resolution, directory creation and writing using the worker below. Serialization, import/export and menu enumeration remain caller-owned and may still stall on slow filesystems. Duplicate names get unique filenames; this is not an interprocess exclusive reservation. No preset format, factory program, automation ID, or DSP change is required.
 
 ## Adoption and verification
 
@@ -15,3 +15,11 @@ Skelliere Rack is the first consumer. The shared target regression passed in a r
 Skell Preset's Source/ui/PresetBrowser.cpp currently uses default native chooser construction, including export without overwrite-warning flags. Migrate that path next on its own draft branch, preserving its .skellpreset format and library. Audit other plugin call sites before adopting. Vendored or pinned dependencies must be updated and each plugin rebuilt; this is not a global binary patch.
 
 The original reported freeze affected the editor while audio continued. Native shell integration is a suspected contributor, not a proven diagnosis. No claim that all plugins are fixed.
+
+## Processor-owned named-save worker
+
+Include <SkellCore/PresetWriteWorker.h>. Own one PresetWriteWorker in the processor, not the editor. On the message thread, serialize the existing preset into an immutable String and call submit(root, name, extension, bank, snapshot). A null ticket rejects the request (busy, empty snapshot or thread creation failure). The worker serializes concurrent named writes within the loaded module and publishes completion through an atomic flag. Poll ticket->ready() on a UI timer before reading ticket->file; an empty file after completion means failure. Do not mark a preset as selected if the live state changed after capture. Avoid rebuilding an open popup or rescanning the entire library merely to insert the known saved path.
+
+One outstanding write per processor, no editor pointers or detached jobs. Dropping a UI ticket does not cancel the accepted operation. Processor destruction joins the worker; removing the entire plugin during stalled I/O can still wait for the write. External-process filename collisions are not exclusively reserved. Use local managed folders; imports, exports, initial folder lookup and menu scans are not made asynchronous by this API.
+
+Native consumer regression passed two concurrent same-name saves, immutable snapshot contents, dropped-ticket completion, invalid input and worker destruction. The actual Skelliere managed-save desktop-peer regression also passed. Physical FL Studio freeze retesting and independent adoption by other plugins remain necessary.

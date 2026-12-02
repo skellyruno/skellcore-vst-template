@@ -7,9 +7,13 @@
 #include <SkellCore/GuidedTour.h>
 #include <JuceHeader.h>
 #include <cstdio>
+#include "../SkellCore/tests/PresetWorkflowRegression.h"
 
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI juceGui;
+    const auto presetWorkflow=skellcore::presets::tests::testTargets();
+    if(presetWorkflow.failed()){std::fprintf(stderr,"Preset workflow: %s\n",presetWorkflow.getErrorMessage().toRawUTF8());return 1;}
+    std::puts("Shared preset workflow and write worker regression passed");
     SkellAudioProcessor processor;
     processor.prepareToPlay(48000.0, 512);
     SkellAudioProcessorEditor editor(processor);
