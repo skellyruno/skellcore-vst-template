@@ -10,3 +10,8 @@
 - Local screenshot validation is **NOT** Windows VST3 build, DSP, latency, CPU, FL Studio or release validation. Keep those independent.
 - Do not trigger automatic GitHub UI screenshot jobs for routine visual changes; GitHub is for version control and independent release workflows.
 - Migration is incremental: Master, Mini, and Flang have been locally verified; Silence, Preset, DeEsser, Fan are wired but await proof; other plugins are backlog.
+
+
+## Shared Quick4 verification standard
+
+Use [the pinned repository standard](https://github.com/skellyruno/quick4/blob/e805e0724ac71ddf58d048eaf4817a8f5660dc99/docs/REPOSITORY_STANDARD.md) for plugin development. Keep SkellCore's actual editor rendering foundation; integrate Quick4 Quality.h, Scenario.h and AudioAB.h only in opt-in test targets. Do not introduce a shipping dependency on the Quick4 desktop or change existing pinned consumers. Reuse verified offline JUCE/dependencies and build caches; run real UI capture, inspect, repair and recapture, DSP A/B, state compatibility, timing and Windows host evidence. Keep production workflows and existing project rules intact. Staged rollout is not native or release approval.
