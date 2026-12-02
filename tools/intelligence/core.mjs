@@ -21,29 +21,29 @@ function analyzeAudio(left,right=null){
 }
 
 function inferIntent(prompt,profile=null){
- requireCondition(typeof prompt==="string"&&prompt.length>0&&prompt.length<=2048,"invalid prompt");
- const normalized=prompt.toLowerCase().replace(/[^a-z0-9 -]/g," ");
- const words=new Set(normalized.split(/[\s-]+/).filter(Boolean));
- const has=(...terms)=>terms.some(t=>words.has(t));
- const negated=normalized.match(/\b(?:no|without|avoid|less|reduce)\s+(?:the\s+)?([a-z]+)/g)||[];
- const excluded=new Set(negated.map(x=>x.split(/\s+/).at(-1)));
- const wants=(...terms)=>terms.some(t=>has(t)&&!excluded.has(t));
- const goals=[];
- const add=(cap,reason)=>{if(!goals.some(g=>g.capability===cap))goals.push({capability:cap,reason});};
- if(wants("noise","noisy","background","gate"))add("noise","explicit noise control");
- if(has("vocal","vocals","voice","rap","singing","adlib","adlibs")){add("eq","vocal tone");add("compression","vocal dynamics");add("deess","vocal sibilance control");}
- if(wants("warm","analog","grit","saturation","distortion"))add("saturation","requested coloration");
- if(wants("bright","air","airy","dark","muffled","clear","bass"))add("eq","requested tone");
- if(wants("wide","width","doubler","double","stereo"))add("width","requested width");
- if(wants("chorus","wobble","wobbly"))add("modulation","requested modulation");
- if(wants("delay","echo","throw"))add("delay","requested echo");
- if(wants("reverb","space","ambient","dreamy","wet"))add("reverb","requested ambience");
- if(wants("master","mastering","loud","limiter"))add("limiter","requested peak control");
- const deny={noise:["gate"],eq:["eq"],compression:["compression","compressor"],deess:["deess","deesser"],saturation:["saturation","distortion","grit"],width:["width","stereo","doubler"],modulation:["chorus","modulation"],delay:["delay","echo"],reverb:["reverb","space","wet"],limiter:["limiter"]};
- if(profile!==null){requireCondition(profile&&Array.isArray(profile.capabilities)&&profile.capabilities.length<=12,"invalid explicit profile");for(const c of profile.capabilities)if(Object.hasOwn(deny,c))add(c,"user-selected profile preference");}
- const order=Object.keys(deny);
- return goals.filter(g=>!deny[g.capability].some(w=>excluded.has(w))).sort((a,b)=>order.indexOf(a.capability)-order.indexOf(b.capability));
+ requireCondition(typeof prompt==="string"&&prompt.trim().length>0&&prompt.length<=2048,"invalid prompt");
+ const groups={noise:["gate","noise","noisy","background"],eq:["eq","equalizer","tone","bright","brightness","air","airy","dark","muffled","clear","bass","harsh","harshness"],compression:["compression","compressor","compress","dynamics"],deess:["deess","deesser","sibilance","sibilant","esses"],saturation:["warm","warmth","analog","grit","saturation","distortion"],width:["wide","width","doubler","double","stereo"],modulation:["chorus","wobble","wobbly","flanger","modulation"],delay:["delay","echo","echoes","throw"],reverb:["reverb","space","ambient","dreamy","wet","ambience"],limiter:["master","mastering","loud","limiter","limiting"]};
+ const order=Object.keys(groups), lookup=new Map(order.flatMap(c=>groups[c].map(w=>[w,c])));
+ const literalNegators=new Set(["no","without","avoid","exclude","omit","disable","neither","not"]);
+ const soften=new Set(["less","reduce","remove","cut","tame","suppress"]);
+ const boundaries=new Set(["with","but","except","instead","then","add","include","use","keep","more"]);
+ const tokens=prompt.toLowerCase().replace(/\bde[- ]ess(?:er|ing)?\b/g,"deess").replace(/\bdon['’]t\b/g,"not").match(/[a-z]+|[,.!?;]/g)||[];
+ const enabled=new Map(), blocked=new Set();let mode="positive",vocal=false;
+ for(const t of tokens){
+  if(literalNegators.has(t)){mode="negative";continue;}
+  if(soften.has(t)){mode="reduce";continue;}
+  if(boundaries.has(t)||/[.!?;]/.test(t)){mode="positive";continue;}
+  if(["vocal","vocals","voice","rap","singing","adlib","adlibs"].includes(t)&&mode!=="negative")vocal=true;
+  const cap=lookup.get(t);if(!cap)continue;
+  if(mode==="negative"){blocked.add(cap);enabled.delete(cap);}
+  else if(mode==="reduce"&&!["noise","eq","deess"].includes(cap)){blocked.add(cap);enabled.delete(cap);}
+  else {blocked.delete(cap);enabled.set(cap,"explicit "+(mode==="reduce"?"corrective ":"")+"request");}
+ }
+ if(vocal)for(const c of ["eq","compression","deess"])if(!enabled.has(c)&&!blocked.has(c))enabled.set(c,"vocal "+c);
+ if(profile!==null){requireCondition(profile&&Array.isArray(profile.capabilities)&&profile.capabilities.length<=12,"invalid explicit profile");for(const c of profile.capabilities)if(Object.hasOwn(groups,c)&&!enabled.has(c)&&!blocked.has(c))enabled.set(c,"user-selected profile preference");}
+ return order.filter(c=>enabled.has(c)&&!blocked.has(c)).map(capability=>({capability,reason:enabled.get(capability)}));
 }
+
 
 function validateCatalog(catalog){
  requireCondition(Array.isArray(catalog)&&catalog.length<=512,"invalid catalog");
@@ -56,19 +56,34 @@ function validateCatalog(catalog){
  return catalog;
 }
 
-function generatePlans({prompt,catalog,profile=null,maxCandidates=3,feedback={}}){
+function generatePlans({prompt,catalog,profile=null,maxCandidates=3,feedback={},maxStages=10}){
  validateCatalog(catalog);requireCondition(Number.isInteger(maxCandidates)&&maxCandidates>=1&&maxCandidates<=8,"invalid candidate budget");
+ requireCondition(Number.isInteger(maxStages)&&maxStages>=1&&maxStages<=16,"invalid stage budget");
  requireCondition(feedback&&typeof feedback==="object"&&!Array.isArray(feedback),"invalid feedback");
- const goals=inferIntent(prompt,profile), options=goals.map(g=>({g,choices:catalog.filter(e=>e.available&&e.verified&&e.capabilities.includes(g.capability)).sort((a,b)=>{const score=e=>clamp(Object.hasOwn(feedback,e.id)&&finite(feedback[e.id])?feedback[e.id]:0,-1,1);return score(b)-score(a)||((b.native===true)-(a.native===true))||(a.id<b.id?-1:a.id>b.id?1:0);})}));
- const missing=options.filter(x=>!x.choices.length).map(x=>x.g.capability),plans=[],seen=new Set();
- for(let k=0;k<maxCandidates;k++){
-  const stages=[],used=new Set();
-  for(let j=0;j<options.length;j++){const {g,choices}=options[j];const available=choices.filter(e=>!used.has(e.id));if(!available.length)continue;const e=available[(k===0?0:(j+k)%available.length)];used.add(e.id);stages.push({effectId:e.id,capability:g.capability,reason:g.reason,parameters:{},requiresParameterMapping:true});}
-  const key=JSON.stringify(stages.map(s=>s.effectId));if(!stages.length||seen.has(key))continue;seen.add(key);
-  plans.push({id:"candidate-"+(plans.length+1),stages,unresolved:goals.filter(g=>!stages.some(s=>s.capability===g.capability)).map(g=>g.capability)});
+ const goals=inferIntent(prompt,profile),score=e=>(e.native===true?0.25:0)+clamp(Object.hasOwn(feedback,e.id)&&finite(feedback[e.id])?feedback[e.id]:0,-1,1);
+ const options=goals.map(g=>({g,choices:catalog.filter(e=>e.available&&e.verified&&e.capabilities.includes(g.capability)).sort((a,b)=>score(b)-score(a)||(a.id<b.id?-1:a.id>b.id?1:0)).slice(0,8)}));
+ const missing=options.filter(x=>!x.choices.length).map(x=>x.g.capability);
+ let beam=[{stages:[],used:new Set(),score:0}];
+ const key=x=>JSON.stringify(x.stages.map(s=>s.effectId));
+ const width=Math.max(24,maxCandidates*8);
+ for(const {g,choices} of options){
+  const next=[];
+  for(const b of beam){
+   next.push(b);
+   if(b.stages.length>=maxStages)continue;
+   for(const e of choices){
+    if(b.used.has(e.id))continue;
+    next.push({stages:[...b.stages,{effectId:e.id,capability:g.capability,reason:g.reason,parameters:{},requiresParameterMapping:true}],used:new Set([...b.used,e.id]),score:b.score+score(e)});
+   }
+  }
+  const seen=new Set();
+  beam=next.sort((a,b)=>b.stages.length-a.stages.length||b.score-a.score||(key(a)<key(b)?-1:key(a)>key(b)?1:0)).filter(x=>{const k=key(x);if(seen.has(k))return false;seen.add(k);return true;}).slice(0,width);
  }
+ const best=beam[0]?.stages.length||0;
+ const plans=beam.filter(b=>best>0&&b.stages.length===best).slice(0,maxCandidates).map((b,i)=>({id:"candidate-"+(i+1),stages:b.stages,unresolved:goals.filter(g=>!b.stages.some(s=>s.capability===g.capability)).map(g=>g.capability)}));
  return {schemaVersion:1,status:plans.length?"draft":"no-compatible-plan",offline:true,missing,plans,requiresRenderValidation:true};
 }
+
 
 function validateParameterPatch(effect,patch){
  validateCatalog([effect]);requireCondition(effect.available&&effect.verified,"effect not verified/available");
@@ -124,4 +139,29 @@ function selfTest(){
  return {passed:n,failed:0};
 }
 
-export {analyzeAudio,inferIntent,generatePlans,validateParameterPatch,compareRender,presetRegistryCatalog,selfTest};
+function regressionV2(){
+ let n=0;const check=(x,msg)=>{requireCondition(x,msg);n++;};
+ const caps=(p,profile=null)=>inferIntent(p,profile).map(x=>x.capability);
+ check(caps("reduce noise").includes("noise"),"corrective noise");
+ check(caps("reduce sibilance").includes("deess"),"corrective sibilance");
+ check(caps("rap vocal no delay or reverb").every(x=>!["delay","reverb"].includes(x)),"coordinated negation");
+ check(caps("vocal without compression and de-esser").every(x=>!["compression","deess"].includes(x)),"negated defaults");
+ check(caps("no delay but add reverb").join()==="reverb","contrast");
+ check(caps("compressor").join()==="compression","explicit compressor");
+ check(caps("no reverb",{capabilities:["reverb","eq"]}).join()==="eq","profile exclusion");
+ check(caps("reduce harshness").join()==="eq","corrective tone");
+ const catalog=["a","b","c"].map(id=>({id,name:id,capabilities:["eq"],available:true,verified:true,native:true}));
+ const comp={id:"d",name:"comp",capabilities:["compression"],available:true,verified:true,native:true};
+ const p=generatePlans({prompt:"eq and compressor",catalog:[...catalog,comp],maxCandidates:3,feedback:{c:1}});
+ check(p.plans.length===3,"distinct top candidates");
+ check(p.plans[0].stages[0].effectId==="c","rank feedback");
+ check(p.plans.every(p=>p.stages.length===2),"max coverage");
+ check(generatePlans({prompt:"eq and compressor",catalog:[...catalog,comp],maxStages:1}).plans.every(p=>p.stages.length===1&&p.unresolved.length===1),"capacity");
+ const multi={id:"m",name:"multi",capabilities:["eq","compression"],available:true,verified:true,native:true};
+ const q=generatePlans({prompt:"eq and compression",catalog:[multi,comp]});
+ check(q.plans[0].stages.length===2,"multi-capability assignment");
+ check(JSON.stringify(p)===JSON.stringify(generatePlans({prompt:"eq and compressor",catalog:[comp,...catalog.reverse()],maxCandidates:3,feedback:{c:1}})),"catalog order deterministic");
+ return {passed:n,failed:0};
+}
+
+export {regressionV2,analyzeAudio,inferIntent,generatePlans,validateParameterPatch,compareRender,presetRegistryCatalog,selfTest};

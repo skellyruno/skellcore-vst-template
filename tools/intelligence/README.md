@@ -23,3 +23,6 @@ Forge/FL: use isolated QA automation with read-back, fail closed for missing slo
 Manual knowledge: future sourced metadata with URL/version/parameter units; don't scrape or redistribute copyrighted manuals wholesale. Optional LLM must emit the same schema and be validated; local planner is default.
 
 Verification: 24 pure JS checks executed on these function definitions in the tool runtime, plus exact current Preset registry parsing (15 mapped entries). Node CLI execution, native integration, real audio render/AB, Windows/FL/Quick4 and CI are outstanding. No claim of improved sound. No UI changes. Do not merge until independently verified.
+
+## V2 planner
+Coordinated exclusions, corrective noise/sibilance intent, explicit compressor selection, deterministic bounded beam search and maxStages (1–16). Run `node tools/intelligence/test.mjs`. 38 pure-function assertions passed in the tool runtime against the proposed source. No native rendering or approval.
