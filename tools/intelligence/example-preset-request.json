@@ -1,0 +1,171 @@
+{
+  "prompt": "warm wide rap vocal with delay without reverb",
+  "catalog": [
+    {
+      "id": "skellpreset:1",
+      "name": "EQ (Classic)",
+      "capabilities": [
+        "eq"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:2",
+      "name": "Compressor",
+      "capabilities": [
+        "compression"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:3",
+      "name": "Limiter",
+      "capabilities": [
+        "limiter"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:4",
+      "name": "Gate",
+      "capabilities": [
+        "noise"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:5",
+      "name": "Saturator",
+      "capabilities": [
+        "saturation"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:6",
+      "name": "Reverb",
+      "capabilities": [
+        "reverb"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:7",
+      "name": "Delay",
+      "capabilities": [
+        "delay"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:11",
+      "name": "De-Esser",
+      "capabilities": [
+        "deess"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:16",
+      "name": "Stereo Width",
+      "capabilities": [
+        "width"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:19",
+      "name": "VoxRack Smooth Comp",
+      "capabilities": [
+        "compression"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:20",
+      "name": "Studio Chorus",
+      "capabilities": [
+        "modulation"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:24",
+      "name": "Ducking Ping-Pong",
+      "capabilities": [
+        "delay"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:26",
+      "name": "Parametric EQ / 8-Band",
+      "capabilities": [
+        "eq"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:29",
+      "name": "Adaptive Noise Control",
+      "capabilities": [
+        "noise"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    },
+    {
+      "id": "skellpreset:36",
+      "name": "Studio Compressor",
+      "capabilities": [
+        "compression"
+      ],
+      "native": true,
+      "verified": true,
+      "available": true,
+      "parameters": []
+    }
+  ],
+  "maxCandidates": 3
+}
