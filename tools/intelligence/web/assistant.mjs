@@ -4,7 +4,7 @@ import {products} from './products.mjs';
 const schema='skell.intelligence.assistant.v1';
 const token=x=>typeof x==='string'&&/^[A-Za-z0-9_:.-]{1,96}$/.test(x);
 const finite=(x,min,max)=>typeof x==='number'&&Number.isFinite(x)&&x>=min&&x<=max;
-const normalize=x=>typeof x==='string'&&x.length<=256&&/^[\x20-\x7e]*$/.test(x)?x.toLowerCase().replace(/[-_]+/g,' ').replace(/ +/g,' ').trim().replace(/[.! ]+$/,''):'';
+const normalize=x=>typeof x==='string'&&x.length<=256&&/^[\x20-\x7e]*$/.test(x)?x.toLowerCase().replace(/[-_]+/g,' ').replace(/ +/g,' ').trim().replace(/[.!? ]+$/,''):'';
 const envelope=(status,fields={})=>({schema,status,...fields,executed:false});
 const copy=x=>JSON.parse(JSON.stringify(x));
 const validContext=c=>c&&['website','plugin','studio','cli'].includes(c.surface)&&token(c.id)&&Number.isSafeInteger(c.revision)&&c.revision>=0&&Number.isSafeInteger(c.nowMs)&&c.nowMs>=0;
@@ -14,11 +14,12 @@ const advice=(message,actions=[],extra={})=>envelope('advice',{message,actions,.
 const draft=(c,intent,details)=>envelope('preview',{context:bound(c),intent,details,requiresConfirmation:true});
 
 export function discover(query){
-    const q=normalize(query);if(!q)return [];
+    const canon=x=>normalize(x).replace(/\b(?:de esser|de essing|deesser|deessing)\b/g,"deess").replace(/\bvocals\b/g,"vocal");
+    const q=canon(query);if(!q)return [];
     const words=q.split(' ').filter(w=>w.length>=3&&!['the','and','for','with','what','which','plugin','plugins','help','find','need','want','best','should','use','that','recommend','product','products','suggest','audio'].includes(w));
     if(!words.length)return [];
     return products.map(p=>{
-        const name=normalize(p.name),tags=p.tags.map(normalize);
+        const name=canon(p.name),tags=p.tags.map(canon);
         const score=(q.includes(name)?12:0)+words.reduce((sum,w)=>sum+(name.split(' ').includes(w)?3:0)+tags.reduce((s,t)=>s+(t.split(' ').includes(w)?2:0),0),0)+tags.reduce((sum,t)=>sum+(t.includes(' ')&&q.includes(t)?4:0),0);
         return {p,score};
     }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||a.p.id.localeCompare(b.p.id)).slice(0,5).map(({p})=>copy(p));
@@ -54,12 +55,12 @@ export function assist(text,c){
     if(!validContext(c))return envelope('invalid-context',{message:'A valid current surface context is required.'});
     const q=normalize(text);if(!q)return envelope('invalid',{message:'Enter a supported request.'});
     const ref=referenceRequest(q,c);if(ref)return ref;
-    if(/^(?:find |recommend |suggest |which |what plugin|what plugins|help me find )/.test(q)){
-        const matches=discover(q);return envelope('discovery',{products:matches,message:matches.length?'Related products from the development catalog; installation and release status are not inferred.':'No catalog match. Describe the audio problem.'});
-    }
     if(['how should i mix my vocals','recommend vocal adjustments','auto mix my vocals','what should i fix'].includes(q)){
         if(!validMetrics(c.metrics,c))return envelope('needs-analysis',{message:'Analyze a current vocal before recommending measured adjustments.'});
         const a=mixAdvice(c.metrics);return advice(a.notes.join(' '),a.actions,{measurement:a});
+    }
+    if(/^(?:find |recommend |suggest |which |what plugin|what plugins|help me find )/.test(q)){
+        const matches=discover(q);return envelope('discovery',{products:matches,message:matches.length?'Related products from the development catalog; installation and release status are not inferred.':'No catalog match. Describe the audio problem.'});
     }
     const intent=voiceIntent(text,c.presets??[]);
     if(intent.status!=='draft')return envelope(intent.status,{message:intent.status==='missing'?'No available preset matches. Import or select one first.':'Use a supported mixing, reference, analysis or discovery request.'});

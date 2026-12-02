@@ -10,3 +10,8 @@ endforeach()
 
 find_package(Threads REQUIRED)
 target_link_libraries(test_live_vocal_analysis PRIVATE Threads::Threads)
+
+add_executable(test_assistant_advice test_assistant_advice.cpp)
+target_compile_features(test_assistant_advice PRIVATE cxx_std_17)
+target_include_directories(test_assistant_advice PRIVATE "../../../SkellCore/include/SkellCore/intelligence")
+add_test(NAME assistant_advice COMMAND test_assistant_advice)
