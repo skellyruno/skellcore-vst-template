@@ -7,3 +7,6 @@ Portable tests: `cmake -S tools/intelligence/tests -B build-intelligence && cmak
 
 ## Coherent live snapshots
 Sequentially consistent publication, request and sample-frame stamps, explicit prepare/stop invalidation, bounded one-dB histogram 10th/95th active-frame dynamics, full-window sample peak and denormal guards. Consumers must still enforce wall-clock freshness when transport stops. Local GCC C++17 `-O3 -Wall -Wextra -Werror -pthread` run: 77 assertions, concurrent reader, 5.435 ms for 10 seconds of synthetic 48 kHz stereo. This is not a DAW stress or TSAN result. No changes to audio samples. 
+
+## Held-out evaluation protocol
+`fit_training` takes only the first half into alignment, gain and score calculations; constrains gain to available output trim and training peak budget. `inspect_holdout` is separate and must be called only after selecting the winner. Full-file geometry and finite input validation may still reject corrupt files before fitting; never choose a replacement winner after inspecting the held-out audio. Eight Python unit tests passed against the exact measurement blob. Independent recordings and real native render/listening validation are still required.
