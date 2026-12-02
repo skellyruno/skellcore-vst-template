@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {assist,discover,createSession} from './assistant.mjs';
+import {analyzeVocal} from './analyze.mjs';
+const c={surface:'plugin',id:'preset:1',revision:4,nowMs:10000,capabilities:['mix.preview','preset.preview','reference.preview','history.preview'],sourceId:'take:1',presets:[{id:'yeat',name:'Yeat Main',kind:'personal',available:true}],references:[{id:'ref:1',name:'Nobody',kind:'paired',authorized:true,pairConfirmed:true,sourceId:'take:1'}]};
+const m={contextId:c.id,revision:c.revision,stage:'rack-tail',measuredAtMs:9900,rmsDb:-21,peakDb:-5,dynamicDb:18,correlation:.8,sibilanceDb:-2};
+let n=0;const eq=(a,b)=>{assert.deepEqual(a,b);n++};const ok=x=>eq(!!x,true);
+eq(discover('which plugin for sibilance')[0].id,'skell:deess');eq(discover('find plugin for frequency ducking')[0].id,'skell:spacer');eq(discover('find plugin for pitch correction')[0].id,'skell:tune');eq(discover('find skell studio')[0].id,'skell:studio');eq(discover('recommend plugin'),[]);eq(discover('garbage'),[]);
+eq(assist('analyze my vocals',c).status,'needs-analysis');eq(assist('analyze my vocals',{...c,metrics:m}).status,'advice');eq(assist('auto mix my vocals',{...c,metrics:m}).actions,['compression.more','deess.more']);eq(assist('auto mix my vocals',{...c,metrics:{...m,measuredAtMs:0}}).status,'needs-analysis');eq(assist('auto mix my vocals',{...c,metrics:{...m,revision:3}}).status,'needs-analysis');eq(assist('auto mix my vocals',{...c,metrics:{...m,peakDb:NaN}}).status,'needs-analysis');eq(assist('make it brighter',{...c,metrics:{...m,peakDb:0}}).status,'advice');eq(assist('make it wider',{...c,metrics:{...m,correlation:-.5}}).status,'advice');eq(assist('make my vocals brighter, wider and more aggressive',c).details.actions,['tone.brighter','stereo.wider','saturation.more']);eq(assist('make me sound like Yeat',c).details.presetId,'yeat');eq(assist('match my vocals to Nobody',c).details.referenceId,'ref:1');eq(assist('match my vocals to Nobody',{...c,sourceId:'take:2'}).status,'needs-pair-confirmation');eq(assist('match to unknown',c).status,'needs-reference');eq(assist('match to ../../secret',c).status,'invalid');eq(assist('match to nobody',{...c,references:[{...c.references[0],authorized:false}]}).status,'needs-reference');eq(assist('match to nobody',{...c,references:[c.references[0],{...c.references[0],id:'other'}]}).status,'ambiguous');eq(assist('more reverb',{...c,surface:'website'}).status,'advice');eq(assist('load Yeat',{...c,surface:'website'}).status,'advice');eq(assist('match to Nobody',{...c,surface:'website'}).status,'advice');eq(assist('undo',c).intent,'history.undo');eq(assist('more reverb',{}).status,'invalid-context');eq(assist('more reverb and less reverb',c).status,'invalid');eq(assist('more reverb; rm -rf',c).status,'invalid');eq(assist('analyze my vocals',{...c,metrics:{...m,privatePath:'/secret'}}).metrics.privatePath,undefined);
+eq(discover('which plugin for sibilance?')[0].id,'skell:deess');eq(discover('find a de-esser')[0].id,'skell:deess');eq(discover('which plugin for vocals?')[0].id,'skell:preset');eq(assist('recommend vocal adjustments',{...c,metrics:m}).actions,['compression.more','deess.more']);eq(assist('how should i mix my vocals?',{...c,metrics:m}).status,'advice');
+const s=createSession();let p=s.request('more reverb',c);eq(p.status,'preview');p.details.actions[0]='evil';eq(s.confirm(p.ticket,c,true).details.actions,['reverb.more']);eq(s.confirm(p.ticket,c,true).status,'rejected');p=s.request('more delay',c);eq(s.confirm(p.ticket,{...c,revision:5},true).status,'rejected');p=s.request('more delay',c);eq(s.confirm(p.ticket,c,false).status,'rejected');p=s.request('more delay',c);eq(s.confirm(p.ticket,{...c,nowMs:41000},true).status,'rejected');p=s.request('more delay',c);s.cancel();eq(s.confirm(p.ticket,c,true).status,'rejected');p=s.request('more delay',c);eq(s.confirm(p.ticket,{...c,capabilities:[]},true).status,'rejected');p=s.request('more delay',{...c,metrics:m});eq(s.confirm(p.ticket,{...c,metrics:{...m,peakDb:0}},true).status,'rejected');
+for(const rate of [16000,48000,192000]){const a=Float32Array.from({length:rate},(_,i)=>.1*Math.sin(2*Math.PI*300*i/rate));const b=Float32Array.from(a,x=>-x);const before=a.slice();const q=analyzeVocal(a,null,rate),r=analyzeVocal(a,b,rate);ok(Math.abs(q.rmsDb+23.0103)<.03);ok(Math.abs(q.peakDb+20)<.02);ok(q.correlation>.999);ok(r.correlation<-.999);ok(r.sideFraction>.999);eq(a,before);ok(Math.abs(q.bands.reduce((x,y)=>x+y,0)-1)<1e-8);}
+assert.throws(()=>analyzeVocal(new Float32Array(16000),null,16000));n++;assert.throws(()=>analyzeVocal(Float32Array.of(NaN),null,16000));n++;
+eq(assist('build a vocal chain',c).status,'needs-analysis');
+eq(assist('build a vocal chain',{...c,metrics:m}).chain.stages.map(s=>s.kind),['deess','compression']);
+eq(assist('build a vocal chain',{...c,metrics:{...m,peakDb:1}}).chain.status,'remeasure');
+const tc={contextId:c.id,revision:c.revision,confirmed:true,bpm:140};
+eq(assist('build a vocal chain',{...c,metrics:m,tempo:tc}).chain.stages.at(-1).kind,'optional-tempo-delay');
+eq(assist('build a vocal chain',{...c,metrics:m,tempo:{...tc,confirmed:false}}).chain.stages.length,2);
+eq(assist('build a vocal chain',{...c,metrics:m,tempo:{...tc,revision:3}}).chain.stages.length,2);
+eq(assist('build a vocal chain',{...c,metrics:{...m,revision:3}}).status,'needs-analysis');
+eq(assist('build a vocal chain',{...c,metrics:m}).executed,false);
+console.log(`${n} assistant and audio assertions passed`);
+
+eq(assist('more reverb?',c).details.actions,['reverb.more']);
+eq(assist('my vocals sound harsh',c).status,'needs-analysis');
+eq(assist('my vocals sound harsh',{...c,metrics:m}).status,'advice');
+eq(assist('why are my vocals buried in the beat?',c).status,'needs-aligned-audio');
+eq(assist('what should i do next',{...c,metrics:m}).chain.status,'advisory');
+const hot=assist('recommend vocal adjustments',{...c,metrics:{...m,peakDb:0}});eq(hot.actions,[]);eq(hot.measurement.compressorThresholdDb,null);
+eq(assist('more delay',{...c,metrics:{...m,peakDb:0}}).status,'advice');
+eq(assist('my vocal sounds harsh',{...c,metrics:m}).executed,false);
+console.log('9 advisory routing and headroom assertions passed');

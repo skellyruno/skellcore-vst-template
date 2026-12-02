@@ -6,6 +6,8 @@ Start manually: python tools/skellworld_hub.py
 from __future__ import annotations
 import argparse
 import re
+import select
+import socket
 import socketserver
 import threading
 import time
@@ -47,6 +49,8 @@ class WorldServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     block_on_close = False
 
     def __init__(self, address=("127.0.0.1", PORT)):
+        if address[0] != "127.0.0.1":
+            raise ValueError("SW1 hub must bind IPv4 loopback only")
         super().__init__(address, WorldHandler)
         self.guard = threading.Lock()
         self.peers = {}
@@ -70,10 +74,11 @@ class WorldServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     def send_many(self, peers, frame):
         # Never hold the peer map lock during blocking socket writes.
         for peer in peers:
-            try:
-                peer.request.sendall(frame)
-            except (OSError, TimeoutError):
-                pass
+            if not peer.send_frame(frame):
+                try:
+                    peer.request.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
 
     def broadcast(self, origin, frame):
         with self.guard:
@@ -81,6 +86,39 @@ class WorldServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
         self.send_many(receivers, frame)
 
 class WorldHandler(socketserver.BaseRequestHandler):
+    # Adapt the standalone SkellWorld bounded, serialized write path. A joining
+    # peer holds this lock until WELCOME and its initial snapshot are sent.
+    def setup(self):
+        super().setup()
+        self._write_guard = threading.Lock()
+        try:
+            self.request.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+
+    def _write_locked(self, frame):
+        deadline = time.monotonic() + .25
+        remaining = memoryview(frame)
+        try:
+            while remaining:
+                timeout = deadline - time.monotonic()
+                if timeout <= 0:
+                    return False
+                _, writable, _ = select.select([], [self.request], [], timeout)
+                if not writable:
+                    return False
+                sent = self.request.send(remaining)
+                if sent <= 0:
+                    return False
+                remaining = remaining[sent:]
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def send_frame(self, frame):
+        with self._write_guard:
+            return self._write_locked(frame)
+
     def handle(self):
         # Require HELLO promptly; an established local plugin may idle for hours.
         self.request.settimeout(3.0)
@@ -109,16 +147,24 @@ class WorldHandler(socketserver.BaseRequestHandler):
                     if ident is None:
                         if kind != "HELLO":
                             break
-                        existing = self.server.register(self, who, topic)
-                        if existing is None:
-                            self.request.sendall(encode("ERROR", "hub", "status", "capacity_or_duplicate"))
+                        with self._write_guard:
+                            existing = self.server.register(self, who, topic)
+                            if existing is None:
+                                self._write_locked(encode("ERROR", "hub", "status", "capacity_or_duplicate"))
+                                break
+                            ident, product = who, topic
+                            self.request.settimeout(None)  # idle links stay connected
+                            ready = self._write_locked(encode("WELCOME", "hub", "status", "connected"))
+                            for _peer, (pident, pproduct) in existing:
+                                if not ready:
+                                    break
+                                ready = self._write_locked(encode("PEER", pident, pproduct, "online"))
+                        if not ready:
                             break
-                        ident, product = who, topic
-                        self.request.settimeout(None)  # idle links stay connected
-                        self.request.sendall(encode("WELCOME", "hub", "status", "connected"))
-                        for peer, (pident, pproduct) in existing:
-                            self.request.sendall(encode("PEER", pident, pproduct, "online"))
-                        self.server.broadcast(self, encode("PEER", ident, product, "online"))
+                        # Announce only to peers present at registration. Later
+                        # joiners already received this peer in their snapshot.
+                        self.server.send_many([peer for peer, _ in existing],
+                                              encode("PEER", ident, product, "online"))
                         continue
                     if who != ident:  # no spoofing another live socket identity
                         break

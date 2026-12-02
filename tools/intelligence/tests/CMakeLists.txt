@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.22)
+project(SkellIntelligenceTests LANGUAGES CXX)
+enable_testing()
+foreach(name voice_preset_command voice_mix_command voice_batch_command voice_conversation live_vocal_analysis)
+  add_executable(test_${name} test_${name}.cpp)
+  target_compile_features(test_${name} PRIVATE cxx_std_17)
+  target_include_directories(test_${name} PRIVATE "../../../SkellCore/include")
+  add_test(NAME ${name} COMMAND test_${name})
+endforeach()
+
+find_package(Threads REQUIRED)
+target_link_libraries(test_live_vocal_analysis PRIVATE Threads::Threads)
+
+add_executable(test_assistant_advice test_assistant_advice.cpp)
+target_compile_features(test_assistant_advice PRIVATE cxx_std_17)
+target_include_directories(test_assistant_advice PRIVATE "../../../SkellCore/include/SkellCore/intelligence")
+add_test(NAME assistant_advice COMMAND test_assistant_advice)
