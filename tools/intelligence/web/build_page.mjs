@@ -1,10 +1,10 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 const base=new URL('./',import.meta.url);
 // Known, pinned local modules only. No external bundler or network dependencies.
-const names=['voice_intent.mjs','products.mjs','mix_context.mjs','assistant.mjs','analyze.mjs','wav.mjs'];
+const names=['voice_intent.mjs','products.mjs','mix_context.mjs','tempo_detect.mjs','chain_advice.mjs','assistant.mjs','analyze.mjs','wav.mjs'];
 const modules=names.map(name=>readFileSync(new URL(name,base),'utf8').replace(/^import .*;\n/gm,'').replace(/^export /gm,''));
 // Scope each module in its own IIFE; expose only its explicit public functions.
-const exportsByModule=[['voiceIntent'],['products'],['analyzeInstrumental','tempoAdvice','referenceAdvice','instrumentalAdvice'],['discover','assist','createSession','mixAdvice'],['analyzeVocal'],['decodeWav','compareProfiles']];
+const exportsByModule=[['voiceIntent'],['products'],['analyzeInstrumental','tempoAdvice','referenceAdvice','instrumentalAdvice'],['detectTempo'],['recommendChain'],['discover','assist','createSession','mixAdvice'],['analyzeVocal'],['decodeWav','compareProfiles']];
 const bundled=modules.map((source,i)=>`const {${exportsByModule[i].join(',')}}=(()=>{\n${source}\nreturn {${exportsByModule[i].join(',')}};\n})();`).join('\n');
 if(/<\/script/i.test(bundled))throw Error('Unsafe script boundary');
 const template=readFileSync(new URL('assistant_page.html',base),'utf8');

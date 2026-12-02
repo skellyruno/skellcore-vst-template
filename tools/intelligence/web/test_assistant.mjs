@@ -10,4 +10,13 @@ eq(discover('which plugin for sibilance?')[0].id,'skell:deess');eq(discover('fin
 const s=createSession();let p=s.request('more reverb',c);eq(p.status,'preview');p.details.actions[0]='evil';eq(s.confirm(p.ticket,c,true).details.actions,['reverb.more']);eq(s.confirm(p.ticket,c,true).status,'rejected');p=s.request('more delay',c);eq(s.confirm(p.ticket,{...c,revision:5},true).status,'rejected');p=s.request('more delay',c);eq(s.confirm(p.ticket,c,false).status,'rejected');p=s.request('more delay',c);eq(s.confirm(p.ticket,{...c,nowMs:41000},true).status,'rejected');p=s.request('more delay',c);s.cancel();eq(s.confirm(p.ticket,c,true).status,'rejected');p=s.request('more delay',c);eq(s.confirm(p.ticket,{...c,capabilities:[]},true).status,'rejected');p=s.request('more delay',{...c,metrics:m});eq(s.confirm(p.ticket,{...c,metrics:{...m,peakDb:0}},true).status,'rejected');
 for(const rate of [16000,48000,192000]){const a=Float32Array.from({length:rate},(_,i)=>.1*Math.sin(2*Math.PI*300*i/rate));const b=Float32Array.from(a,x=>-x);const before=a.slice();const q=analyzeVocal(a,null,rate),r=analyzeVocal(a,b,rate);ok(Math.abs(q.rmsDb+23.0103)<.03);ok(Math.abs(q.peakDb+20)<.02);ok(q.correlation>.999);ok(r.correlation<-.999);ok(r.sideFraction>.999);eq(a,before);ok(Math.abs(q.bands.reduce((x,y)=>x+y,0)-1)<1e-8);}
 assert.throws(()=>analyzeVocal(new Float32Array(16000),null,16000));n++;assert.throws(()=>analyzeVocal(Float32Array.of(NaN),null,16000));n++;
+eq(assist('build a vocal chain',c).status,'needs-analysis');
+eq(assist('build a vocal chain',{...c,metrics:m}).chain.stages.map(s=>s.kind),['deess','compression']);
+eq(assist('build a vocal chain',{...c,metrics:{...m,peakDb:1}}).chain.status,'remeasure');
+const tc={contextId:c.id,revision:c.revision,confirmed:true,bpm:140};
+eq(assist('build a vocal chain',{...c,metrics:m,tempo:tc}).chain.stages.at(-1).kind,'optional-tempo-delay');
+eq(assist('build a vocal chain',{...c,metrics:m,tempo:{...tc,confirmed:false}}).chain.stages.length,2);
+eq(assist('build a vocal chain',{...c,metrics:m,tempo:{...tc,revision:3}}).chain.stages.length,2);
+eq(assist('build a vocal chain',{...c,metrics:{...m,revision:3}}).status,'needs-analysis');
+eq(assist('build a vocal chain',{...c,metrics:m}).executed,false);
 console.log(`${n} assistant and audio assertions passed`);

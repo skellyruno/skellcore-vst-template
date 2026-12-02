@@ -1,6 +1,7 @@
 import {voiceIntent} from './voice_intent.mjs';
 import {products} from './products.mjs';
 import {instrumentalAdvice,tempoAdvice} from './mix_context.mjs';
+import {recommendChain} from './chain_advice.mjs';
 
 const schema='skell.intelligence.assistant.v1';
 const token=x=>typeof x==='string'&&/^[A-Za-z0-9_:.-]{1,96}$/.test(x);
@@ -66,6 +67,14 @@ export function assist(text,c){
         if(!t||t.contextId!==c.id||t.revision!==c.revision||t.confirmed!==true)return envelope('needs-tempo',{message:'Provide a confirmed tempo from your DAW.'});
         try{return advice('Tempo-based delay starting points. No changes applied.',[],{tempo:tempoAdvice(t.bpm)});}
         catch{return envelope('needs-tempo',{message:'Provide a confirmed tempo from 30 to 300 BPM.'});}
+    }
+    if(['build a vocal chain','recommend a vocal chain','suggest a vocal chain'].includes(q)){
+        if(!validMetrics(c.metrics,c))return envelope('needs-analysis',{message:'Analyze a current vocal before building a chain.'});
+        let instrumental=null;const m=c.instrumental,t=c.tempo;
+        if(m&&m.contextId===c.id&&m.revision===c.revision&&m.confirmedAligned===true&&m.stage==='aligned-export'){try{instrumental=instrumentalAdvice(m);}catch{}}
+        const tempo=t&&t.contextId===c.id&&t.revision===c.revision&&t.confirmed===true?t:null;
+        const chain=recommendChain(c.metrics,{instrumental,tempo});
+        return advice(chain.notes.join(' '),[],{chain});
     }
     const ref=referenceRequest(q,c);if(ref)return ref;
     if(['how should i mix my vocals','recommend vocal adjustments','auto mix my vocals','what should i fix'].includes(q)){
