@@ -1,5 +1,6 @@
 import {voiceIntent} from './voice_intent.mjs';
 import {products} from './products.mjs';
+import {instrumentalAdvice,tempoAdvice} from './mix_context.mjs';
 
 const schema='skell.intelligence.assistant.v1';
 const token=x=>typeof x==='string'&&/^[A-Za-z0-9_:.-]{1,96}$/.test(x);
@@ -54,6 +55,18 @@ function referenceRequest(q,c){
 export function assist(text,c){
     if(!validContext(c))return envelope('invalid-context',{message:'A valid current surface context is required.'});
     const q=normalize(text);if(!q)return envelope('invalid',{message:'Enter a supported request.'});
+    if(['mix with my beat','analyze vocal and beat','analyse vocal and beat'].includes(q)){
+        const m=c.instrumental;
+        if(!m||m.contextId!==c.id||m.revision!==c.revision||m.confirmedAligned!==true||m.stage!=='aligned-export')return envelope('needs-aligned-audio',{message:'Load and analyze aligned vocal and instrumental WAVs first.'});
+        try{const a=instrumentalAdvice(m);return advice(a.notes.join(' '),[],{instrumental:a});}
+        catch{return envelope('needs-aligned-audio',{message:'Instrumental analysis is invalid. Measure aligned audio again.'});}
+    }
+    if(['delay to my beat','calculate tempo delay','delay divisions'].includes(q)){
+        const t=c.tempo;
+        if(!t||t.contextId!==c.id||t.revision!==c.revision||t.confirmed!==true)return envelope('needs-tempo',{message:'Provide a confirmed tempo from your DAW.'});
+        try{return advice('Tempo-based delay starting points. No changes applied.',[],{tempo:tempoAdvice(t.bpm)});}
+        catch{return envelope('needs-tempo',{message:'Provide a confirmed tempo from 30 to 300 BPM.'});}
+    }
     const ref=referenceRequest(q,c);if(ref)return ref;
     if(['how should i mix my vocals','recommend vocal adjustments','auto mix my vocals','what should i fix'].includes(q)){
         if(!validMetrics(c.metrics,c))return envelope('needs-analysis',{message:'Analyze a current vocal before recommending measured adjustments.'});
