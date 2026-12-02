@@ -65,6 +65,7 @@ export function tempoAdvice(bpm){
 export function referenceAdvice(vocal,reference){
     const valid=m=>m&&['rmsDb','peakDb','dynamicDb','correlation'].every(k=>typeof m[k]==='number'&&Number.isFinite(m[k]))&&m.peakDb>=m.rmsDb&&m.dynamicDb>=0&&m.dynamicDb<=120&&Math.abs(m.correlation)<=1&&Array.isArray(m.bands)&&m.bands.length===5&&m.bands.every(x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=1)&&Math.abs(m.bands.reduce((a,b)=>a+b,0)-1)<.01;
     if(!valid(vocal)||!valid(reference))throw Error('Two valid profiles from the same analyzer required.');
+    if(!Number.isInteger(vocal.sampleRate)||vocal.sampleRate<16000||vocal.sampleRate>192000||vocal.sampleRate!==reference.sampleRate)throw Error('Use the same sample rate for comparable spectral profiles.');
     const notes=[],safeHeadroom=vocal.peakDb< -1&&reference.peakDb< -1;
     if(!safeHeadroom)notes.push('Restore sample-peak headroom; do not automatically match loudness or boost tone.');
     const deltas=reference.bands.map((v,i)=>db(v)-db(vocal.bands[i]));

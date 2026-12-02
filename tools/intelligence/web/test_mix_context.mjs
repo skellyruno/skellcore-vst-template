@@ -23,3 +23,5 @@ const a=assist('mix with my beat',{...c,instrumental:m});eq(a.status,'advice');e
 eq(assist('mix with my beat',{...c,instrumental:{...m,revision:0}}).status,'needs-aligned-audio');eq(assist('mix with my beat',{...c,instrumental:{...m,confirmedAligned:false}}).status,'needs-aligned-audio');
 eq(assist('delay divisions',c).status,'needs-tempo');eq(assist('delay divisions',{...c,tempo:{contextId:c.id,revision:1,confirmed:true,bpm:120}}).tempo.eighthMs,250);
 console.log(`${n} mix context assertions passed`);
+
+const p=analyzeVocal(Float32Array.from({length:16000},(_,i)=>.1*Math.sin(i*.1)),null,16000);throws(()=>referenceAdvice(p,{...p,sampleRate:48000}));throws(()=>referenceAdvice(p,{...p,sampleRate:undefined}));console.log('2 reference rate guards passed');

@@ -25,5 +25,5 @@ export function analyzeVocal(left,right,rate){
     if(levels.length<5)throw Error('Not enough active audio.');
     levels.sort((a,b)=>a-b);const percentile=p=>levels[Math.max(0,Math.ceil(p*levels.length)-1)];
     const db=p=>10*Math.log10(Math.max(p,1e-12));
-    return {rmsDb:db(energy/active),peakDb:db(peak*peak),dynamicDb:percentile(.95)-percentile(.1),correlation:Math.max(-1,Math.min(1,cross/Math.max(Math.sqrt(lenergy*renergy),1e-20))),sideFraction:side/energy,sibilanceDb:db(bands[4]/Math.max(bands[2]+bands[3],1e-20)),bands:Array.from(bands,p=>p/Math.max(bands.reduce((a,b)=>a+b,0),1e-20)),activeFrames:levels.length,diagnosticOnly:true};
+    return {sampleRate:rate,rmsDb:db(energy/active),peakDb:db(peak*peak),dynamicDb:percentile(.95)-percentile(.1),correlation:Math.max(-1,Math.min(1,cross/Math.max(Math.sqrt(lenergy*renergy),1e-20))),sideFraction:side/energy,sibilanceDb:db(bands[4]/Math.max(bands[2]+bands[3],1e-20)),bands:Array.from(bands,p=>p/Math.max(bands.reduce((a,b)=>a+b,0),1e-20)),activeFrames:levels.length,diagnosticOnly:true};
 }

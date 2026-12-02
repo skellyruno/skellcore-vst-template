@@ -45,6 +45,24 @@ jobs:
       - name: SkellWorld protocol, hub and catalog integration
         run: python -m unittest discover -s SkellWorld/tests -v
 
+  intelligence-release:
+    name: Intelligence portable release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test and reproduce offline browser assistant
+        run: node tools/intelligence/web/release_check.mjs
+      - name: Configure native shared intelligence tests
+        run: cmake -S tools/intelligence/tests -B build-intelligence -DCMAKE_BUILD_TYPE=Release
+      - name: Build native shared intelligence tests
+        run: cmake --build build-intelligence --parallel 2
+      - name: Run native shared intelligence tests
+        run: ctest --test-dir build-intelligence --output-on-failure
+
   core-sanitizers:
     name: Linux ASan + UBSan DSP tests
     runs-on: ubuntu-latest

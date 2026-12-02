@@ -9,3 +9,5 @@ const a=decodeWav(wav()),q=analyzeVocal(a.left,a.right,a.rate);check(a.right,nul
 const c={surface:'website',id:'local',revision:1,nowMs:100000,metrics:{...q,contextId:'local',revision:1,stage:'offline-vocal',measuredAtMs:1}};check(assist('auto mix my vocals',c).status,'advice');check(assist('auto mix my vocals',{...c,surface:'plugin'}).status,'needs-analysis');
 for(const b of [new ArrayBuffer(1),wav().slice(0,-1),wav(8),wav(16,1,3)]){assert.throws(()=>decodeWav(b));n++;}const broken=wav();new DataView(broken).setUint32(40,0xffffffff,true);assert.throws(()=>decodeWav(broken));n++;
 console.log(`${n} WAV and offline context assertions passed`);
+
+assert.throws(()=>compareProfiles(q,{...q,sampleRate:48000}));assert.throws(()=>compareProfiles({...q,sampleRate:undefined},q));console.log('2 spectral sample-rate guards passed');

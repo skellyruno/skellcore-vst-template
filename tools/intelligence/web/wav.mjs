@@ -25,5 +25,6 @@ export function decodeWav(bytes){
 export function compareProfiles(a,b){
     const valid=m=>m&&Array.isArray(m.bands)&&m.bands.length===5&&m.bands.every(x=>Number.isFinite(x)&&x>=0&&x<=1)&&['rmsDb','dynamicDb','sideFraction'].every(k=>Number.isFinite(m[k]));
     if(!valid(a)||!valid(b))throw Error('Two valid profiles required.');
+    if(!Number.isInteger(a.sampleRate)||a.sampleRate<16000||a.sampleRate>192000||a.sampleRate!==b.sampleRate)throw Error('Use the same sample rate for comparable spectral profiles.');
     return {levelDeltaDb:b.rmsDb-a.rmsDb,dynamicDeltaDb:b.dynamicDb-a.dynamicDb,sideFractionDelta:b.sideFraction-a.sideFraction,bandShareDeltaDb:b.bands.map((x,i)=>10*Math.log10(Math.max(x,1e-12)/Math.max(a.bands[i],1e-12))),diagnosticOnly:true,requiresNativeRender:true};
 }

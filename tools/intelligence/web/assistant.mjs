@@ -35,7 +35,7 @@ function validMetrics(m,c){
 }
 export function mixAdvice(m){
     const notes=[],actions=[];
-    if(m.peakDb>=-1)notes.push('Signal needs headroom before additional boosts.');
+    if(m.peakDb>=-1)return {notes:['Restore sample-peak headroom, then measure again before choosing dynamics or tonal adjustments.'],actions:[],compressorThresholdDb:null,diagnosticOnly:true};
     if(m.dynamicDb>14){notes.push('Large active-level variation: audition gentle compression.');actions.push('compression.more');}
     if(m.sibilanceDb>-4){notes.push('High-band proxy is elevated: inspect sibilants before brightening.');actions.push('deess.more');}
     if(m.correlation<0){notes.push('Negative stereo correlation: check mono compatibility before widening.');actions.push('stereo.narrower');}
@@ -55,7 +55,11 @@ function referenceRequest(q,c){
 }
 export function assist(text,c){
     if(!validContext(c))return envelope('invalid-context',{message:'A valid current surface context is required.'});
-    const q=normalize(text);if(!q)return envelope('invalid',{message:'Enter a supported request.'});
+    let q=normalize(text);if(!q)return envelope('invalid',{message:'Enter a supported request.'});
+    // Advisory-only aliases. Never translate ambiguous symptoms into host writes.
+    if(['why are my vocals buried','why are my vocals buried in the beat','my vocals are buried in the beat','help my vocal sit in the mix','make my vocals sit in the mix'].includes(q))q='mix with my beat';
+    if(['my vocal sounds harsh','my vocals sound harsh','my voice sounds harsh','why does my voice sound thin','how do i make my voice clearer'].includes(q))q='recommend vocal adjustments';
+    if(['what should i do next','what vocal chain should i use','give me a vocal chain'].includes(q))q='build a vocal chain';
     if(['mix with my beat','analyze vocal and beat','analyse vocal and beat'].includes(q)){
         const m=c.instrumental;
         if(!m||m.contextId!==c.id||m.revision!==c.revision||m.confirmedAligned!==true||m.stage!=='aligned-export')return envelope('needs-aligned-audio',{message:'Load and analyze aligned vocal and instrumental WAVs first.'});
@@ -85,7 +89,7 @@ export function assist(text,c){
     if(/^(?:find |recommend |suggest |which |what plugin|what plugins|help me find )/.test(q)){
         const matches=discover(q);return envelope('discovery',{products:matches,message:matches.length?'Related products from the development catalog; installation and release status are not inferred.':'No catalog match. Describe the audio problem.'});
     }
-    const intent=voiceIntent(text,c.presets??[]);
+    const intent=voiceIntent(q,c.presets??[]);
     if(intent.status!=='draft')return envelope(intent.status,{message:intent.status==='missing'?'No available preset matches. Import or select one first.':'Use a supported mixing, reference, analysis or discovery request.'});
     if(intent.intent==='audio.analyze')return validMetrics(c.metrics,c)?advice(mixAdvice(c.metrics).notes.join(' '),mixAdvice(c.metrics).actions,{measurement:mixAdvice(c.metrics),metrics:publicMetrics(c.metrics)}):envelope('needs-analysis',{message:'Provide fresh vocal analysis from this context.'});
     if(intent.intent==='mix.adjust'){

@@ -20,3 +20,13 @@ eq(assist('build a vocal chain',{...c,metrics:m,tempo:{...tc,revision:3}}).chain
 eq(assist('build a vocal chain',{...c,metrics:{...m,revision:3}}).status,'needs-analysis');
 eq(assist('build a vocal chain',{...c,metrics:m}).executed,false);
 console.log(`${n} assistant and audio assertions passed`);
+
+eq(assist('more reverb?',c).details.actions,['reverb.more']);
+eq(assist('my vocals sound harsh',c).status,'needs-analysis');
+eq(assist('my vocals sound harsh',{...c,metrics:m}).status,'advice');
+eq(assist('why are my vocals buried in the beat?',c).status,'needs-aligned-audio');
+eq(assist('what should i do next',{...c,metrics:m}).chain.status,'advisory');
+const hot=assist('recommend vocal adjustments',{...c,metrics:{...m,peakDb:0}});eq(hot.actions,[]);eq(hot.measurement.compressorThresholdDb,null);
+eq(assist('more delay',{...c,metrics:{...m,peakDb:0}}).status,'advice');
+eq(assist('my vocal sounds harsh',{...c,metrics:m}).executed,false);
+console.log('9 advisory routing and headroom assertions passed');

@@ -3,6 +3,7 @@ import importlib.util
 import socket
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,6 +41,26 @@ class WorldHubTests(unittest.TestCase):
         self.assertEqual(hub.decode(bf.readline(256)),["EVENT","one","theme","neon"])
         a.sendall(hub.encode("BYE","one","skell.eq","offline"))
         self.assertEqual(hub.decode(bf.readline(256)),["PEER","one","skell.eq","offline"])
+    def test_concurrent_joins_single_announcement(self):
+        count=12
+        barrier=threading.Barrier(count)
+        def join(i):
+            barrier.wait(timeout=5)
+            return self.peer(f"join-{i}", "skell.eq")
+        with ThreadPoolExecutor(max_workers=count) as executor:
+            peers=list(executor.map(join,range(count)))
+        for i,(_,file) in enumerate(peers):
+            expected={f"join-{j}" for j in range(count) if j!=i}
+            frames=[hub.decode(file.readline(256)) for _ in range(count-1)]
+            self.assertTrue(all(f and f[0]=="PEER" and f[3]=="online" for f in frames))
+            self.assertEqual({f[1] for f in frames},expected)
+        peers[0][0].sendall(hub.encode("EVENT","join-0","theme","neon"))
+        for _,file in peers[1:]:
+            self.assertEqual(hub.decode(file.readline(256)),["EVENT","join-0","theme","neon"])
+
+    def test_nonloopback_rejected(self):
+        with self.assertRaises(ValueError):hub.WorldServer(("0.0.0.0",0))
+
     def test_reject_malformed(self):
         for raw in (b"SW2|HELLO|x|skell.eq|EQ\n",b"SW1|HELLO|x|skell.eq|has|pipe\n",
                     b"SW1|EVENT|x|theme|bad\ninjected\n",b"\xff\n",b"a"*512+b"\n"):
