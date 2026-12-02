@@ -7,3 +7,6 @@ foreach(name voice_preset_command voice_mix_command voice_batch_command voice_co
   target_include_directories(test_${name} PRIVATE "../../../SkellCore/include")
   add_test(NAME ${name} COMMAND test_${name})
 endforeach()
+
+find_package(Threads REQUIRED)
+target_link_libraries(test_live_vocal_analysis PRIVATE Threads::Threads)
