@@ -68,16 +68,17 @@ export function assist(text,c){
         try{return advice('Tempo-based delay starting points. No changes applied.',[],{tempo:tempoAdvice(t.bpm)});}
         catch{return envelope('needs-tempo',{message:'Provide a confirmed tempo from 30 to 300 BPM.'});}
     }
-    if(['build a vocal chain','recommend a vocal chain','suggest a vocal chain'].includes(q)){
+    if(['build a vocal chain','build me a vocal chain','create a vocal chain','recommend a vocal chain','suggest a vocal chain'].includes(q)){
         if(!validMetrics(c.metrics,c))return envelope('needs-analysis',{message:'Analyze a current vocal before building a chain.'});
         let instrumental=null;const m=c.instrumental,t=c.tempo;
         if(m&&m.contextId===c.id&&m.revision===c.revision&&m.confirmedAligned===true&&m.stage==='aligned-export'){try{instrumental=instrumentalAdvice(m);}catch{}}
         const tempo=t&&t.contextId===c.id&&t.revision===c.revision&&t.confirmed===true?t:null;
-        const chain=recommendChain(c.metrics,{instrumental,tempo});
+        const preference=["gentle","balanced","assertive"].includes(c.preference)?c.preference:"balanced";
+        const chain=recommendChain(c.metrics,{instrumental,tempo,preference});
         return advice(chain.notes.join(' '),[],{chain});
     }
     const ref=referenceRequest(q,c);if(ref)return ref;
-    if(['how should i mix my vocals','recommend vocal adjustments','auto mix my vocals','what should i fix'].includes(q)){
+    if(['how should i mix my vocals','recommend vocal adjustments','auto mix my vocals','what should i fix','what should i fix in my vocals','how do i improve my vocals'].includes(q)){
         if(!validMetrics(c.metrics,c))return envelope('needs-analysis',{message:'Analyze a current vocal before recommending measured adjustments.'});
         const a=mixAdvice(c.metrics);return advice(a.notes.join(' '),a.actions,{measurement:a});
     }
