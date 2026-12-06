@@ -200,6 +200,7 @@ public:
         delaySamples_ = std::max(48, static_cast<int>(rate_ * .003));
         for (auto& b : delay_) b.assign(static_cast<std::size_t>(delaySamples_) + 1, 0.f);
         for (auto& k : kernel_) k.fill(0.0);
+        maxKernelL1_ = 1.0;
         for (int p = 0; p < activePhases_; ++p) {
             const double offsetFraction = static_cast<double>(p) / activePhases_;
             const double centre = (activeTaps_ - 1) * .5;
@@ -214,9 +215,15 @@ public:
                 phaseKernel[tap] = sinc * window;
                 sum += phaseKernel[tap];
             }
-            for (int j = 0; j < activeTaps_; ++j)
-                phaseKernel[static_cast<std::size_t>(j)] /= sum;
+            double l1 = 0.0;
+            for (int j = 0; j < activeTaps_; ++j) {
+                auto& coefficient = phaseKernel[static_cast<std::size_t>(j)];
+                coefficient /= sum;
+                l1 += std::abs(coefficient);
+            }
+            maxKernelL1_ = std::max(maxKernelL1_, l1);
         }
+        updateSafeMagnitude();
         releasePole_ = detail::pole(rate_, 70.0);
         // Window = every sample still in the delay line. Interpolated peaks are detected up to ~taps/2
         // samples after the sample they belong to, so the boxcar is shortened by that lag.
@@ -241,12 +248,16 @@ public:
         if (!ceilingValid_ || std::abs(clamped-ceilingDb_) > 0.f) {
             ceilingDb_ = clamped;
             ceiling_ = std::pow(10.0, ceilingDb_ / 20.0);
+            updateSafeMagnitude();
             ceilingValid_ = true;
         }
     }
     int latencySamples() const noexcept { return ready_ ? delaySamples_ : 0; }
     bool isPrepared() const noexcept { return ready_; }
     Quality quality() const noexcept { return quality_; }
+    // Diagnostic A/B switch. Both paths use the same detector whenever the
+    // conservative bound cannot prove that every interpolation is below ceiling.
+    void setConservativePeakBoundEnabled(bool enabled) noexcept { usePeakBound_ = enabled; }
     std::size_t estimatedWorkingBytes() const noexcept {
         return 2 * (static_cast<std::size_t>(delaySamples_) + 1) * sizeof(float)
              + sizeof(history_) + sizeof(kernel_)
@@ -272,6 +283,20 @@ public:
             hist[static_cast<std::size_t>(h)] = sample;
             hist[static_cast<std::size_t>(h + taps)] = sample; // mirrored history
             peak = std::max(peak, std::abs(static_cast<double>(sample)));
+            // Triangle inequality: |sum(k[j]*x[j])| <= ||k||_1 * max|x[j]|.
+            // If all 32 samples are below the conservative bound, every phase
+            // is below ceiling and the required gain is exactly unity. Scan the
+            // actual history (including after channel changes/ceiling automation).
+            // No skipped history writes, approximated oversamples, or altered gain envelope.
+            if (usePeakBound_ && std::abs(static_cast<double>(sample)) <= safeMagnitude_) {
+                bool bounded = true;
+                for (int j = 1; j < activeTaps_; ++j) {
+                    if (std::abs(hist[static_cast<std::size_t>(h + taps - j)]) > safeMagnitude_) {
+                        bounded = false; break;
+                    }
+                }
+                if (bounded) continue;
+            }
             for (int phase = 0; phase < activePhases_; ++phase) {
                 const double* coeff = kernel_[static_cast<std::size_t>(phase)].data();
                 double value = 0.0;
@@ -316,6 +341,12 @@ public:
         write_ = next;
     }
 private:
+    void updateSafeMagnitude() noexcept {
+        // Large safety margin relative to double rounding in the 32-tap sum.
+        safeMagnitude_ = (ceiling_ / maxKernelL1_) * (1.0 - 1.e-9);
+    }
+    double maxKernelL1_ = 1.0, safeMagnitude_ = 0.0;
+    bool usePeakBound_ = true;
     static constexpr int taps = 32;
     static constexpr int maxPhases = 16;
     double rate_ = 48000.0, ceiling_ = .891250938, gain_ = 1.0, releasePole_ = .999;

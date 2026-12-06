@@ -7,6 +7,8 @@
 #include <cmath>
 #include <iostream>
 #include <vector>
+#include <limits>
+#include <cstdint>
 
 namespace {
 constexpr double kPi = 3.1415926535897932384626433832795;
@@ -117,9 +119,56 @@ bool runCase(int sampleRate, double frequency, skellcore::TruePeakLimiter::Quali
               << ": reconstructed overshoot " << overshootDb << " dB\n";
     return true;
 }
+// Compare the new mathematical shortcut with the original full FIR path.
+// Mix low-level history, high peaks, channel changes, ceiling automation and reset.
+bool verifyConservativeBound() {
+    using Limiter = skellcore::TruePeakLimiter;
+    std::uint64_t checked = 0;
+    for (int rate : {44100, 48000, 96000, 192000}) {
+        for (auto quality : {Limiter::Quality::Economy, Limiter::Quality::Standard}) {
+            for (int preparedChannels : {1, 2}) {
+                Limiter fast, reference;
+                fast.prepare(rate, preparedChannels, quality);
+                reference.prepare(rate, preparedChannels, quality);
+                reference.setConservativePeakBoundEnabled(false);
+                if (fast.latencySamples() != reference.latencySamples()) return false;
+                std::uint32_t rng = 0x91714327u;
+                for (int i = 0; i < 40000; ++i) {
+                    if (i % 3111 == 0) {
+                        const float ceiling = -static_cast<float>((i / 3111) % 12) * 2.f;
+                        fast.setCeilingDb(ceiling); reference.setCeilingDb(ceiling);
+                    }
+                    if (i == 19001) { fast.reset(); reference.reset(); }
+                    const int channels = preparedChannels == 2 && (i / 77) % 3 == 0 ? 1 : preparedChannels;
+                    float in[2] {}, a[2] {}, b[2] {};
+                    for (int c = 0; c < 2; ++c) {
+                        rng = rng * 1664525u + 1013904223u;
+                        const float noise = static_cast<float>(rng >> 8) / 8388608.f - 1.f;
+                        const float level = i % 3072 < 1600 ? .012f : i % 3072 < 2700 ? .32f : 2.8f;
+                        in[c] = level * noise;
+                    }
+                    if (i % 997 == 0) in[1] = 4.f;
+                    if (i % 1601 == 0) in[0] = std::numeric_limits<float>::quiet_NaN();
+                    if (i % 2401 == 0) in[1] = std::numeric_limits<float>::infinity();
+                    fast.processFrame(in, a, channels); reference.processFrame(in, b, channels);
+                    for (int c = 0; c < channels; ++c) {
+                        if (!std::isfinite(a[c]) || a[c] != b[c]) {
+                            std::cerr << "Conservative bound parity failed: rate=" << rate << " frame=" << i << " channel=" << c << "\n";
+                            return false;
+                        }
+                        ++checked;
+                    }
+                }
+            }
+        }
+    }
+    std::cout << "PASS: conservative bound equals full detector on " << checked << " channel samples\n";
+    return true;
+}
 } // namespace
 
 int main() {
+    if (!verifyConservativeBound()) return 1;
     const ReferenceTruePeak reference;
     for (int sampleRate : {44100, 48000, 96000}) {
         const std::array<double, 3> frequencies {{
