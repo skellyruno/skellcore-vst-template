@@ -15,3 +15,11 @@ extern "C" SKELL_EXPORT int skell_sparse_echo(const float* input,float* output,s
         return 1;
     }catch(...){return 0;}
 }
+
+#include <SkellCore/intelligence/MatchStereoFinish.h>
+extern "C" SKELL_EXPORT int skell_stereo_finish(const float* input,float* output,std::size_t frames,int rate,double low,double high) noexcept {
+    if(!input||!output||!frames)return 0;
+    skellcore::soundmatch::MatchStereoFinish finish;if(!finish.prepare(rate,low,high))return 0;
+    for(std::size_t i=0;i<frames;++i){auto v=finish.process(input[2*i],input[2*i+1]);output[2*i]=v[0];output[2*i+1]=v[1];}
+    return 1;
+}

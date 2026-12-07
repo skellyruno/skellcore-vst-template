@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 
-FILES=('__init__.py','instant_style.py','instant_search.py','chain_diagnosis.py','handoff.py','native_quality.py','native_echo.py')
+FILES=('__init__.py','instant_style.py','instant_search.py','chain_diagnosis.py','handoff.py','native_quality.py','native_echo.py','native_stereo.py')
 DEST={'sound-match':'skell_sound_match/_shared_match','preset':'tools/skell_match_core'}
 SOURCE='tools/sound_match/skell_match_core'
 
