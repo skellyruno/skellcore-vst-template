@@ -45,6 +45,10 @@ class HistoricalModel {
         }return out;
     }
 public:
+    static std::vector<float> resampleFinishCoefficients(const std::vector<float>& h,double ratio){
+        if(h.size()>513||!std::isfinite(ratio)||ratio<32000./44100.||ratio>192000./44100.)return {};
+        return regrid(h,ratio);
+    }
     bool prepare(double rate,const HistoricalModelSettings& s){
         count=0;if(!validHistoricalModel(s)||!std::isfinite(rate)||rate<32000||rate>192000)return false;
         kind=s.kind;const auto c=s.basisCount();const auto n=s.taps.size()/std::size_t(2*c);const double ratio=rate/44100.;
