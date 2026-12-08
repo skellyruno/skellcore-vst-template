@@ -2,6 +2,8 @@
 #include "MatchedVocalDirect.h"
 #include "MatchedVocalDelay.h"
 #include "MatchedWetDucker.h"
+#include "MatchedVocalFinish.h"
+#include <SkellCore/intelligence/MatchSparseEcho.h>
 #include <array>
 #include <complex>
 namespace skellcore::matched {
@@ -21,6 +23,8 @@ inline std::array<std::array<double,6>,2> sendBandpass(double rate,double high){
 }
 struct VocalStyleSettings {
     DirectSettings direct;
+    VocalFinishSettings finish;
+    skellcore::soundmatch::MatchSparseEcho::Recipe sparseEcho;
     std::array<int,8> modulation{};
     std::array<int,15> room{};
     // Optional 44.1 kHz design receipt; processing coefficients use host rate.
@@ -28,8 +32,19 @@ struct VocalStyleSettings {
     double delaySeconds=.24,feedback=.22,offsetMs=13,delayMod=0,sendHighHz=5800;
     double duckDepth=.55,duckReleaseMs=150,motionMix=0,echoMix=0,roomMix=0,wetWidth=1,outputDb=0;
 };
+inline bool validSparseEcho(const skellcore::soundmatch::MatchSparseEcho::Recipe& r) noexcept {
+    if(r.count==0)return true;
+    if(r.count>6||r.rate<32000||r.rate>192000||r.lags[0]!=0)return false;
+    std::array<double,2> sum{};
+    for(std::size_t i=0;i<r.count;++i){
+        if(r.lags[i]<0||r.lags[i]>2.2*r.rate)return false;
+        for(std::size_t j=0;j<i;++j)if(r.lags[i]==r.lags[j])return false;
+        for(std::size_t k=0;k<4;++k)for(std::size_t c=0;c<2;++c){const double v=r.matrix[4*i+k][c];if(!in(v,-8,8))return false;sum[c]+=std::abs(v);}
+    }
+    return sum[0]<=16&&sum[1]<=16;
+}
 inline bool valid(const VocalStyleSettings& s,double rate) noexcept {
-    if(!valid(s.direct,rate)||!in(s.delaySeconds,.025,2)||!in(s.feedback,0,.8)||!in(s.offsetMs,0,50)||!in(s.delayMod,0,.25)||!in(s.sendHighHz,1000,std::min(12000.,rate*.45))||!in(s.duckDepth,0,1)||!in(s.duckReleaseMs,50,1500)||!in(s.motionMix,0,1)||!in(s.echoMix,0,1)||!in(s.roomMix,0,1)||!in(s.wetWidth,.25,4)||!in(s.outputDb,-48,18))return false;
+    if(!validSparseEcho(s.sparseEcho)||!validFinish(s.finish,rate)||!valid(s.direct,rate)||!in(s.delaySeconds,.025,2)||!in(s.feedback,0,.8)||!in(s.offsetMs,0,50)||!in(s.delayMod,0,.25)||!in(s.sendHighHz,1000,std::min(12000.,rate*.45))||!in(s.duckDepth,0,1)||!in(s.duckReleaseMs,50,1500)||!in(s.motionMix,0,1)||!in(s.echoMix,0,1)||!in(s.roomMix,0,1)||!in(s.wetWidth,.25,4)||!in(s.outputDb,-48,18))return false;
     for(const auto& f:s.sendSos){for(double v:f)if(!in(v,-4,4))return false;if(f[3]!=1||std::abs(f[5])>=1||1+f[4]+f[5]<=0||1-f[4]+f[5]<=0)return false;}
     return true;
 }
@@ -39,7 +54,7 @@ inline bool valid(const VocalStyleSettings& s,double rate) noexcept {
 template<class Modulation,class Room>
 class NativeVocalStyleChain {
     static constexpr int capacity=512;
-    VocalStyleSettings s;VocalDirect direct;StereoDelay delay;VoiceWetDucker duck;
+    VocalStyleSettings s;VocalDirect direct;VocalFinish finish;skellcore::soundmatch::MatchSparseEcho sparse;StereoDelay delay;VoiceWetDucker duck;
     Modulation modulation;Room room;std::array<Biquad,2> send{};
     std::array<float,capacity> dl{},dr{},ml{},mr{},rl{},rr{};
     std::array<float,16> delayParameters{};
@@ -47,7 +62,8 @@ class NativeVocalStyleChain {
     double output=1,sampleRate=44100;bool ready=false;
 public:
     bool prepare(double rate,const VocalStyleSettings& settings){
-        ready=false;if(!valid(settings,rate)||!direct.prepare(rate,settings.direct))return false;
+        ready=false;if(!valid(settings,rate)||!direct.prepare(rate,settings.direct)||!finish.prepare(rate,settings.finish))return false;
+        if(settings.sparseEcho.count&&(!std::isfinite(rate)||std::floor(rate)!=rate||!sparse.prepare(int(rate),settings.sparseEcho)))return false;
         s=settings;sampleRate=rate;output=std::pow(10.,s.outputDb/20);mixPole=-std::expm1(-1/(rate*.02));mixGain={1,1,1};
         const auto hostSos=sendBandpass(rate,s.sendHighHz);
         for(int k=0;k<2;++k){const auto& p=hostSos[k];send[k].b0=p[0];send[k].b1=p[1];send[k].b2=p[2];send[k].a1=p[4];send[k].a2=p[5];send[k].reset();}
@@ -60,7 +76,7 @@ public:
     }
     int latency()const noexcept{return ready?direct.latency():0;}
     void reset() noexcept {
-        if(!ready)return;mixGain={1,1,1};direct.reset();for(auto& f:send)f.reset();modulation.reset();room.reset();delay.reset();delay.set(delayParameters,120.);
+        if(!ready)return;mixGain={1,1,1};direct.reset();finish.reset();if(s.sparseEcho.count)sparse.reset();for(auto& f:send)f.reset();modulation.reset();room.reset();delay.reset();delay.set(delayParameters,120.);
         duck.prepare(sampleRate);duck.set(true,float(s.duckDepth),-29,float(s.duckReleaseMs),7);
     }
     bool process(float* left,float* right,int frames,float motion=1,float echo=1,float ambience=1) noexcept {
@@ -81,6 +97,8 @@ public:
                 float wr=float(s.motionMix)*mixGain[0]*(.12f*mid-side)+float(s.echoMix)*mixGain[1]*e[1]*g+float(s.roomMix)*mixGain[2]*rr[i]*g;
                 if(s.wetWidth!=1){const float c=(wl+wr)*.5f;wl=c+float(s.wetWidth)*(wl-c);wr=c+float(s.wetWidth)*(wr-c);}
                 left[at+i]=float((dl[i]+wl)*output);right[at+i]=float((dr[i]+wr)*output);
+                finish.process(left[at+i],right[at+i]);
+                if(s.sparseEcho.count){const auto y=sparse.process(left[at+i],right[at+i]);left[at+i]=y[0];right[at+i]=y[1];}
                 if(!std::isfinite(left[at+i])||!std::isfinite(right[at+i])){left[at+i]=right[at+i]=0;return false;}
             }
         }
