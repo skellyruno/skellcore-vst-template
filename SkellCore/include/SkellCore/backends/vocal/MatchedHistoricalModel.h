@@ -14,11 +14,11 @@ struct HistoricalModelSettings {
     std::vector<float> taps;
     double outputDb=0,sideDb=0,slope=0,threshold=-25,limitDb=0,releaseMs=25;
     HistoricalFinishSettings finish;
-    int basisCount()const noexcept{return kind==0?2:kind==1?3:6;}
+    int basisCount()const noexcept{return kind==0?2:(kind==1||kind==3)?3:6;}
 };
 inline bool validHistoricalModel(const HistoricalModelSettings& s) noexcept {
     if(!validHistoricalFinish(s.finish))return false;
-    if(s.kind<0||s.kind>2||s.lead<0||s.lead>128)return false;
+    if(s.kind<0||s.kind>4||s.lead<0||s.lead>128)return false;
     const auto channels=std::size_t(2*s.basisCount());
     if(s.taps.empty()||s.taps.size()%channels||s.taps.size()/channels>16512||std::size_t(s.lead)>=s.taps.size()/channels)return false;
     auto bound=[](double x,double lo,double hi){return std::isfinite(x)&&x>=lo&&x<=hi;};
@@ -53,7 +53,7 @@ public:
         count=0;if(!validHistoricalModel(s)||!std::isfinite(rate)||rate<32000||rate>192000)return false;
         kind=s.kind;const auto c=s.basisCount();const auto n=s.taps.size()/std::size_t(2*c);const double ratio=rate/44100.;
         pdc=int(std::lround(s.lead*ratio));output=std::pow(10.,s.outputDb/20);side=std::pow(10.,s.sideDb/20);slope=s.slope;threshold=s.threshold;limit=s.limitDb==0?0:std::pow(10.,s.limitDb/20);releasePole=-std::expm1(-1000/(rate*s.releaseMs));
-        constexpr std::array<double,4> times{{3,90,85,350}};for(std::size_t i=0;i<4;++i)pole[i]=-std::expm1(-1000/(rate*times[i]));envPole=-std::expm1(-1000/(25*rate));dbPole=-std::expm1(-1000/(12*rate));
+        constexpr std::array<double,4> times{{3,90,85,350}};for(std::size_t i=0;i<4;++i)pole[i]=-std::expm1(-1000/(rate*((kind>=3&&i==1)?85.:times[i])));envPole=-std::expm1(-1000/(25*rate));dbPole=-std::expm1(-1000/(12*rate));
         std::array<std::vector<float>,12> earlyTaps,lateTaps;
         for(int k=0;k<2*c;++k){
             std::vector<float> original(n);for(std::size_t i=0;i<n;++i)original[i]=s.taps[i*std::size_t(2*c)+std::size_t(k)];
@@ -80,10 +80,10 @@ public:
         if(!std::isfinite(r))r=0;
         const float dryL=l,dryR=r;
         const float m=(l+r)*.5f;std::array<float,6> b{{m,(l-r)*.5f,0,0,0,0}};
-        if(kind){const double p=(double(l)*l+double(r)*r)*.5;for(std::size_t k=0;k<4;++k){energy[k]+=pole[k]*(p-energy[k]);if(energy[k]<1e-30)energy[k]=0;}
+        if(kind){const double p=kind>=3?double(m)*m:(double(l)*l+double(r)*r)*.5;for(std::size_t k=0;k<4;++k){energy[k]+=pole[k]*(p-energy[k]);if(energy[k]<1e-30)energy[k]=0;}
             const double e=std::sqrt(std::max({energy[0],energy[1],1e-12}));const double g=std::clamp(e/.063,.03,30.);
             b[1]=float(m*(std::clamp(std::pow(g,-.5),.2,4.)-1));b[2]=float(m*(std::clamp(std::pow(g,-.85),.1,6.)-1));
-            if(kind==2){const double a=std::sqrt(std::max(energy[0],1e-12)),v=std::sqrt(std::max(energy[2],1e-12)),w=std::sqrt(std::max(energy[3],1e-12));b[3]=float(m*(std::clamp(a/(v+1e-6),.2,4.)-1));b[4]=float(m*(std::clamp(v/(w+1e-6),.2,4.)-1));b[5]=m*std::abs(m)/(.08f+std::abs(m));}
+            if(kind==2||kind==4){const double a=std::sqrt(std::max(energy[0],1e-12)),v=std::sqrt(std::max(energy[2],1e-12)),w=std::sqrt(std::max(energy[3],1e-12));b[3]=float(m*(std::clamp(a/(v+1e-6),.2,4.)-1));b[4]=float(m*(std::clamp(v/(w+1e-6),.2,4.)-1));b[5]=kind==4?float(double(m)*std::abs(double(m))/(.08+std::abs(double(m)))):m*std::abs(m)/(.08f+std::abs(m));}
         }
         auto y=early.process(b);const auto tail=late.process(b);y[0]+=tail[0];y[1]+=tail[1];finish.first(y[0],y[1]);
         if(slope!=0){const double p=(double(y[0])*y[0]+double(y[1])*y[1])*.5;envelope+=envPole*(p-envelope);if(envelope<1e-30)envelope=0;dynamicDb+=dbPole*(std::clamp(slope*(10*std::log10(std::max(envelope,1e-12))-threshold),-8.,8.)-dynamicDb);}

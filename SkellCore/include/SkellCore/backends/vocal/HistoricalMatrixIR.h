@@ -82,8 +82,8 @@ template<std::size_t P> class HistoricalMatrixIR {
 public:
     void prepare(const std::array<std::vector<float>,12>& ir,std::size_t bases,std::size_t phase=0){
         count=std::min<std::size_t>(bases,6);depth=0;wet={};initialPhase=std::min(phase,P-1);
-        constexpr double pi=3.14159265358979323846;
-        for(std::size_t k=0;k<N/2;++k){const auto phase=-2*pi*double(k)/double(N);twiddle[k]={float(std::cos(phase)),float(std::sin(phase))};}
+        constexpr double fftPi=3.14159265358979323846;
+        for(std::size_t k=0;k<N/2;++k){const auto angle=-2*fftPi*double(k)/double(N);twiddle[k]={float(std::cos(angle)),float(std::sin(angle))};}
         for(std::size_t i=0;i<N;++i){std::size_t q=i,r=0;for(std::size_t b=N;b>1;b>>=1){r=(r<<1)|(q&1);q>>=1;}reverse[i]=r;}
         for(std::size_t k=0;k<12;++k){auto& p=paths[k];p.head.fill(0);p.n=p.first=0;p.kernel.clear();if(k>=2*count)continue;
             const auto& h=ir[k];auto end=h.size();while(end&&h[end-1]==0.f)--end;if(!end)continue;
@@ -108,7 +108,7 @@ public:
             in.history[write]=in.history[write+P]=v;
             for(std::size_t c=0;c<2;++c){const auto& p=paths[2*k+c];if(!p.n)continue;std::array<float,8> lanes{};std::size_t j=0;
                 for(;j+8<=p.n;j+=8)for(std::size_t q=0;q<8;++q)lanes[q]+=p.head[j+q]*in.history[write+j+q];
-                float sum=(lanes[0]+lanes[1])+(lanes[2]+lanes[3])+(lanes[4]+lanes[5])+(lanes[6]+lanes[7]);for(;j<p.n;++j)sum+=p.head[j]*in.history[write+j];out[c]+=sum;}}
+                float headSum=(lanes[0]+lanes[1])+(lanes[2]+lanes[3])+(lanes[4]+lanes[5])+(lanes[6]+lanes[7]);for(;j<p.n;++j)headSum+=p.head[j]*in.history[write+j];out[c]+=headSum;}}
         distribute();out[0]+=tail[0][pos];out[1]+=tail[1][pos];write=(write+P-1)&(P-1);if(++pos==P){pos=0;finish();}return out;
     }
 };
