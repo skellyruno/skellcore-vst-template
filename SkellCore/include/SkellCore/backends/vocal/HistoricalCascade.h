@@ -1,6 +1,7 @@
 #pragma once
 #include "MatchedHistoricalModel.h"
 #include "HistoricalBandFinish.h"
+#include "HistoricalWetPrefix.h"
 #include <SkellCore/backends/vocal/MatchedVocalDirect.h>
 #include <memory>
 #include <limits>
@@ -22,10 +23,11 @@ struct HistoricalNodeSettings {
 };
 struct HistoricalCascadeSettings {
     HistoricalModelSettings root;
+    HistoricalWetSettings wet;
     std::vector<HistoricalNodeSettings> nodes;
 };
 inline bool validHistoricalCascade(const HistoricalCascadeSettings& s) noexcept {
-    if(!validHistoricalModel(s.root)||s.nodes.empty()||s.nodes.size()>12)return false;
+    if(!validHistoricalWet(s.wet)||!validHistoricalModel(s.root)||s.nodes.empty()||s.nodes.size()>12)return false;
     for(std::size_t i=0;i<s.nodes.size();++i){
         const auto& n=s.nodes[i];
         if(n.a<0||std::size_t(n.a)>i||n.b<0||std::size_t(n.b)>i||!in(n.trimDb,-48,18)||!(n.limitDb==0||in(n.limitDb,-24,-1)))return false;
@@ -111,22 +113,25 @@ class HistoricalCascade {
         }
     };
     HistoricalModel root;
+    HistoricalWetPrefix wet;
     std::vector<Node> nodes;
     std::vector<Stereo> dryDelay;
     std::size_t pos=0,filled=0;
-    int pdc=0;bool ready=false;
+    int pdc=0,rootLead=0,rootFilled=0;bool ready=false;
 public:
+    void setModulation(std::unique_ptr<HistoricalWetModulation> m)noexcept{wet.setModulation(std::move(m));}
     bool prepare(double rate,const HistoricalCascadeSettings& s){
         ready=false;if(!validHistoricalCascade(s)||!std::isfinite(rate)||rate<32000||rate>192000||!root.prepare(rate,s.root))return false;
-        pdc=root.latency();if(pdc<0||pdc*1000>=rate*3)return false;
+        rootLead=root.latency();if(!wet.prepare(rate,s.wet))return false;pdc=rootLead+wet.latency();if(pdc<0||pdc*1000>=rate*3)return false;
         nodes.clear();nodes.resize(s.nodes.size());for(std::size_t i=0;i<nodes.size();++i)if(!nodes[i].prepare(rate,s.nodes[i]))return false;
-        dryDelay.assign(std::size_t(pdc),{});reset();ready=true;return true;
+        dryDelay.assign(std::size_t(pdc),{});rootFilled=0;pos=filled=0;ready=true;return true;
     }
     int latency()const noexcept{return ready?pdc:0;}
-    void reset() noexcept {root.reset();for(auto& n:nodes)n.reset();std::fill(dryDelay.begin(),dryDelay.end(),Stereo{});pos=filled=0;}
+    void reset() noexcept {if(!ready)return;root.reset();wet.reset();rootFilled=0;for(auto& n:nodes)n.reset();std::fill(dryDelay.begin(),dryDelay.end(),Stereo{});pos=filled=0;}
     void process(float& l,float& r) noexcept {
         if(!ready)return;
         Stereo dry{std::isfinite(l)?l:0.f,std::isfinite(r)?r:0.f};l=dry[0];r=dry[1];root.process(l,r);
+        if(rootFilled<rootLead){++rootFilled;l=r=0;}else{const auto v=wet.process({l,r});l=v[0];r=v[1];}
         if(!dryDelay.empty()){const auto x=dryDelay[pos];dryDelay[pos]=dry;dry=x;if(++pos==dryDelay.size())pos=0;if(filled<dryDelay.size()){++filled;l=r=0;return;}}
         std::array<Stereo,13> y{};y[0]={l,r};for(std::size_t i=0;i<nodes.size();++i){auto& n=nodes[i];y[i+1]=n.process(dry,y[std::size_t(n.s.a)],y[std::size_t(n.s.b)]);}
         l=y[nodes.size()][0];r=y[nodes.size()][1];
