@@ -27,11 +27,13 @@ struct HistoricalNodeSettings {
     double mix=0,guard=0,alignDb=0,expansion=0,trimDb=0,limitDb=0;
 };
 struct HistoricalCascadeSettings {
+    double projectionDb=0.;
     HistoricalModelSettings root;
     HistoricalWetSettings wet, postWet;
     std::vector<HistoricalNodeSettings> nodes;
 };
 inline bool validHistoricalCascade(const HistoricalCascadeSettings& s) noexcept {
+    if(s.projectionDb!=0.&&!in(s.projectionDb,-6.,-1.))return false;
     if((s.postWet.enabled && (!s.postWet.modulation || s.postWet.echo.count!=0 || !validHistoricalWet(s.postWet)))||!validHistoricalWet(s.wet)||!validHistoricalModel(s.root)||s.nodes.empty()||s.nodes.size()>12)return false;
     for(std::size_t i=0;i<s.nodes.size();++i){
         const auto& n=s.nodes[i];
