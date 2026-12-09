@@ -11,6 +11,16 @@ public:
     virtual bool prepare(int rate,const std::array<int,8>& raw)=0;
     virtual void reset()noexcept=0;
     virtual void process(float* l,float* r,int n)noexcept=0;
+    // Implementations with a proven silent-clock fast path can override this.
+    // The default preserves exact legacy chunking for other modulators.
+    virtual void resetWithSilentPreroll(int frames)noexcept {
+        reset();
+        std::array<float,127> l{},r{};
+        for(int pos=0;pos<frames;){
+            const int n=std::min(127,frames-pos);
+            l.fill(0);r.fill(0);process(l.data(),r.data(),n);pos+=n;
+        }
+    }
 };
 struct HistoricalWetSettings {
     bool enabled=false,legacy=true,modulation=false;
@@ -73,8 +83,7 @@ public:
     }
     int latency()const noexcept{return ready?lead:0;}
     void reset()noexcept{if(!ready||!cfg.enabled)return;energy={};gainDb=0;guard={1,1,1,1};filled=0;filter.reset();if(serial)serial->reset();if(echo)echo->reset();
-        // Exact clock warmup; reset latency still requires host qualification.
-        if(cfg.modulation&&mod){mod->reset();std::array<float,127> l{},r{};for(int pos=0;pos<preroll;){const int n=std::min(127,preroll-pos);l.fill(0);r.fill(0);mod->process(l.data(),r.data(),n);pos+=n;}}
+        if(cfg.modulation&&mod)mod->resetWithSilentPreroll(preroll);
     }
     Stereo process(Stereo x)noexcept{
         if(!ready||!cfg.enabled)return x;

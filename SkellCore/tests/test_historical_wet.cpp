@@ -43,5 +43,13 @@ int main(){
         std::printf("%.0f Hz: serial lead, echo, clock warmup, reset, finite, allocation PASS\n",rate);
     }
     auto bad=s;bad.root=identity(128);assert(!c->prepare(44100,bad));bad=s;bad.wet.echo.lags[1]=0;assert(!c->prepare(44100,bad));bad=s;bad.wet.serial.taps[0]=std::numeric_limits<float>::quiet_NaN();assert(!c->prepare(44100,bad));bad=s;bad.wet.modulation=true;assert(!c->prepare(44100,bad));
+    // R185 dry-keyed echo return and post-modulation order, with a known mock clock.
+    HistoricalCascadeSettings a;a.root=identity(0);a.nodes.resize(1);
+    auto& tail=a.nodes[0];tail.kind=HistoricalNodeKind::echoTail;tail.echo.count=2;tail.echo.lags={0,16,0,0,0,0};tail.echo.matrix[4]={.25,0};tail.echo.matrix[5]={0,.25};
+    a.postWet.enabled=true;a.postWet.legacy=false;a.postWet.modulation=true;a.postWet.raw[0]=1;a.postWet.wetMix=1;
+    c->setPostModulation(std::make_unique<ClockMod>());assert(c->prepare(44100,a)&&c->latency()==0);
+    for(int pass=0;pass<2;++pass){c->reset();forbid=true;for(int i=0;i<40;++i){float l=i==0?.25f:0,r=i==0?-.125f:0;c->process(l,r);const float source=i==0?1.f:i==16?.25f:0.f;const float g=float(i%7+1)/8;assert(std::abs(l-.25f*source*g)<1e-7&&std::abs(r+.125f*source*g)<1e-7);}forbid=false;}
+    auto invalid=a;invalid.nodes[0].echo.matrix[0][0]=.1;assert(!c->prepare(44100,invalid));
+    invalid=a;invalid.postWet.echo.count=1;assert(!c->prepare(44100,invalid));
     std::puts("Independent serial/echo impulse oracle and invalid graph rejection PASS");
 }

@@ -39,7 +39,10 @@ public:
         history.swap(replacement);recipe=r;lags=next;reset();return true;
     }
     void reset() noexcept {
-        std::fill(history.begin(),history.end(),Basis{});previous.fill(0.);low.fill(0.);write=0;
+        // The write cursor starts at zero. A tap whose lag exceeds the count
+        // written since reset must see numeric zero, never old ring storage.
+        // Keep work constant even for the largest legal delay at 192 kHz.
+        previous.fill(0.);low.fill(0.);write=0;valid=0;
     }
     Frame process(float l,float r) noexcept {
         if(history.empty())return {l,r};
@@ -53,11 +56,13 @@ public:
         }
         history[write]=x;
         std::array<double,2> y{};
+        constexpr Basis zero{};
         for(std::size_t i=0;i<recipe.count;++i){
             const auto lag=lags[i];const auto read=write>=lag?write-lag:write+history.size()-lag;
-            const auto& v=history[read];
+            const auto& v=lag<=valid?history[read]:zero;
             for(std::size_t k=0;k<4;++k)for(std::size_t ch=0;ch<2;++ch)y[ch]+=double(v[k])*recipe.matrix[i*4+k][ch];
         }
+        if(valid<history.size()-1)++valid;
         if(++write==history.size())write=0;
         return {static_cast<float>(y[0]),static_cast<float>(y[1])};
     }
@@ -68,6 +73,6 @@ private:
     std::array<std::size_t,6> lags{};
     std::vector<Basis> history;
     std::array<double,2> previous{},low{};
-    double a=0.,b=0.;std::size_t write=0;
+    double a=0.,b=0.;std::size_t write=0,valid=0;
 };
 }
