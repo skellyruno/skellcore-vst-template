@@ -56,7 +56,7 @@ inline bool validHistoricalCascade(const HistoricalCascadeSettings& s) noexcept 
             case HistoricalNodeKind::spectral:if(!n.spectral.enabled||!validHistoricalSpectral(n.spectral))return false;break;
             case HistoricalNodeKind::echoTail:
                 if(!in(n.duck,0,1)||!in(n.duckThreshold,-60,-12)||!in(n.duckRelease,50,1500)||!n.echo.count||n.echo.count>6||n.echo.rate!=44100||n.echo.lags[0]!=0)return false;
-                for(std::size_t k=0;k<n.echo.count;++k){if(n.echo.lags[k]<0||n.echo.lags[k]>97020)return false;for(std::size_t j=0;j<k;++j)if(n.echo.lags[k]==n.echo.lags[j])return false;for(std::size_t i=0;i<4;++i)for(double c:n.echo.matrix[k*4+i])if(!in(c,k?-.5:0,k?.5:0))return false;}
+                for(std::size_t k=0;k<n.echo.count;++k){if(n.echo.lags[k]<0||n.echo.lags[k]>97020)return false;for(std::size_t j=0;j<k;++j)if(n.echo.lags[k]==n.echo.lags[j])return false;for(std::size_t basisIndex=0;basisIndex<4;++basisIndex)for(double c:n.echo.matrix[k*4+basisIndex])if(!in(c,k?-.5:0,k?.5:0))return false;}
                 break;
             case HistoricalNodeKind::gain:break;
             default:return false;
