@@ -2,6 +2,7 @@
 #include "MatchedHistoricalModel.h"
 #include "HistoricalBandFinish.h"
 #include "HistoricalWetPrefix.h"
+#include "HistoricalSpectralFinish.h"
 #include <SkellCore/backends/vocal/MatchedVocalDirect.h>
 #include <memory>
 #include <limits>
@@ -9,12 +10,13 @@ namespace skellcore::matched {
 // Bounded DAG of the original R144/R145/R146 operations. All branches share
 // a single causal historical transfer, one aligned dry signal and one PDC.
 // Versioned separately from the unrecovered R175 model-v5 serialization.
-enum class HistoricalNodeKind { correction, curve, envelope, blend, preserve, gain, band };
+enum class HistoricalNodeKind { correction, curve, envelope, blend, preserve, gain, band, spectral };
 struct HistoricalNodeSettings {
     HistoricalNodeKind kind=HistoricalNodeKind::gain;
     int a=0,b=0;
     HistoricalFinishSettings correction;
     HistoricalBandSettings band;
+    HistoricalSpectralSettings spectral;
     std::vector<double> knots,values;
     std::array<double,7> eq{};
     std::array<double,12> weights{};
@@ -48,6 +50,7 @@ inline bool validHistoricalCascade(const HistoricalCascadeSettings& s) noexcept 
                 if(!in(n.mix,0,1)||!in(n.guard,0,1)||!in(n.threshold,1e-7,8)||!in(n.alignDb,-24,24)||!in(n.expansion,0,1))return false;
                 break;
             case HistoricalNodeKind::band:if(!validHistoricalBand(n.band))return false;break;
+            case HistoricalNodeKind::spectral:if(!n.spectral.enabled||!validHistoricalSpectral(n.spectral))return false;break;
             case HistoricalNodeKind::gain:break;
             default:return false;
         }
@@ -62,6 +65,7 @@ class HistoricalCascade {
         HistoricalNodeSettings s;
         std::unique_ptr<HistoricalFinish> finish;
         std::unique_ptr<HistoricalBandFinish> band;
+        std::unique_ptr<HistoricalSpectralFinish> spectral;
         std::array<Biquad,7> bells{};
         std::array<std::array<double,5>,2> energy{};
         std::array<double,5> poles{};
@@ -80,9 +84,10 @@ class HistoricalCascade {
             limit=s.limitDb==0?0:std::pow(10.,s.limitDb/20);release=coeff(rate,60);
             if(s.kind==HistoricalNodeKind::correction){finish=std::make_unique<HistoricalFinish>();if(!finish->prepare(rate,0,s.correction,{},HistoricalModel::resampleFinishCoefficients(s.correction.postEq,rate/44100.)))return false;}
             if(s.kind==HistoricalNodeKind::band){band=std::make_unique<HistoricalBandFinish>();if(!band->prepare(rate,s.band))return false;}
+            if(s.kind==HistoricalNodeKind::spectral){spectral=std::make_unique<HistoricalSpectralFinish>();if(!spectral->prepare(rate,s.spectral))return false;}
             reset();return true;
         }
-        void reset() noexcept{energy={};env=gainDb=0;guardGain=1;for(auto& f:bells)f.reset();if(finish)finish->reset();if(band)band->reset();}
+        void reset() noexcept{energy={};env=gainDb=0;guardGain=1;for(auto& f:bells)f.reset();if(finish)finish->reset();if(band)band->reset();if(spectral)spectral->reset();}
         void eqWidth(Stereo& y) noexcept {
             double l=y[0],r=y[1];for(std::size_t i=0;i<bells.size();++i)if(std::abs(s.eq[i])>=1e-8){l=bells[i].tick(l,0);r=bells[i].tick(r,1);}
             // Historical stage casts EQ output to float before M/S width.
@@ -105,6 +110,7 @@ class HistoricalCascade {
                 case HistoricalNodeKind::blend:{update(env,power(a),envPole);const double w=s.mix*(1-s.guard*std::clamp((std::max(peak(a),2*std::sqrt(std::max(env,1e-12)))/s.threshold-.25)/.75,0.,1.));for(int c=0;c<2;++c)y[c]=float(a[c]+(b[c]-a[c])*w);break;}
                 case HistoricalNodeKind::preserve:{scale(b,align);const double w=s.mix*(1-s.guard*std::clamp((std::max(peak(a),peak(b))/s.threshold-.25)/.75,0.,1.));for(int c=0;c<2;++c)y[c]=float(a[c]+(b[c]-a[c])*w);scale(y,std::pow(std::clamp(peak(y)/s.threshold,1.,4.),s.expansion));break;}
                 case HistoricalNodeKind::band:y=band->process(dry,y);break;
+                case HistoricalNodeKind::spectral:spectral->process(y[0],y[1]);break;
                 case HistoricalNodeKind::gain:break;
             }
             scale(y,trim);if(limit>0){const double p=peak(y),target=p>limit?limit/p:1.;guardGain=target<guardGain?target:std::min(target,guardGain+release*(1-guardGain));scale(y,guardGain);}
