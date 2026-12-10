@@ -1,4 +1,6 @@
 /build/
+/dependencies/
+/build-r132-core.cmd
 /build-*/
 /.vs/
 /out/
