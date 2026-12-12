@@ -12,7 +12,9 @@ before deactivation. None of those upstream trust boundaries is implemented.
    32-byte nonce valid for 300 seconds, and stores exact owner/product/key binding.
    At most eight outstanding challenges per owner/product.
 2. Device signs domain-separated proof_message (fixed-width fields) with its
-   Ed25519 private key. Device ID is SHA256 of the domain-tagged public key.
+   Ed25519 or P-256 private key. P-256 uses uncompressed SEC1 public keys and
+   64-byte IEEE P1363 signatures, SHA-256 ECDSA. Device ID is SHA256 of the
+   algorithm-specific domain-tagged public key. Existing Ed25519 IDs unchanged.
 3. activate verifies the signature, then consumes the matching nonce and issues
    the license in one write transaction. Concurrent replay cannot succeed.
    Valid proofs consume their challenge even when both slots are occupied.
@@ -23,10 +25,9 @@ before deactivation. None of those upstream trust boundaries is implemented.
 
 Proof of possession of a software key does NOT establish that the key is
 non-exportable or even that it resides on a specific physical machine.
-Platform-backed key support (e.g. Windows TPM P-256), local fresh possession
-proof in the C++ verifier, nonexportable storage, and recovery are required
-before release. The existing C++ verifier still accepts a trusted caller's
-device digest; it is not an integrated device-key verifier.
+Native verifyBound now checks fresh local key possession with either algorithm.
+A real trusted OS signer adapter, nonexportable storage, attestation policy,
+and recovery are still required before release.
 Do not assume test software keys provide copy protection.
 
 ## Recovery
@@ -50,7 +51,13 @@ simultaneous unique proofs: two issued, six denied. Twenty simultaneous copies
 of one proof: one issued, nineteen denied. Tests also cover all 140 single-bit
 byte mutations, wrong account/product/key proofs, challenge expiry and cap,
 transfer invalidation/limits, restart and rollback on signer failure.
-No production deployment or real Windows device verification.
+Additional P-256 tests bring the service total to ten passing tests. Native
+strict C++17 ASan/UBSan tests pass both algorithms including 280 token-byte
+mutations, replay, unavailable signer, wrong key and malformed public key.
+Run cross_device.py with the native SkellCoreDeviceLicenseTests executable
+path to test actual Python-issued tokens and proofs against the C++ verifier.
+Both algorithms passed this interoperability test. No production deployment
+or real Windows device verification.
 
 ## SkellCipher research boundary
 

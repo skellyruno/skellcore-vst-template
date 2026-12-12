@@ -7,6 +7,8 @@ import time
 import uuid
 from contextlib import contextmanager
 from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 
@@ -20,13 +22,35 @@ def checked_id(value, length):
     return value
 
 
+def device_public_key(value):
+    if type(value) is not bytes:
+        raise ValueError("invalid device key")
+    if len(value) == 32:
+        return Ed25519PublicKey.from_public_bytes(checked_id(value, 32))
+    if len(value) == 65 and value[0] == 4:
+        return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), value)
+    raise ValueError("invalid device key")
+
+
 def proof_message(owner, product, public_key, nonce):
-    return (b"SKELL-ACTIVATE-V1\x00" + checked_id(owner, 16) + checked_id(product, 16)
-            + checked_id(public_key, 32) + checked_id(nonce, 32))
+    device_public_key(public_key)
+    domain = b"SKELL-ACTIVATE-V1\x00" if len(public_key) == 32 else b"SKELL-ACTIVATE-P256-V1\x00"
+    return domain + checked_id(owner, 16) + checked_id(product, 16) + public_key + checked_id(nonce, 32)
 
 
 def device_id(public_key):
-    return hashlib.sha256(b"SKELL-DEVICE-ED25519-V1\x00" + checked_id(public_key, 32)).digest()
+    device_public_key(public_key)
+    domain = b"SKELL-DEVICE-ED25519-V1\x00" if len(public_key) == 32 else b"SKELL-DEVICE-P256-V1\x00"
+    return hashlib.sha256(domain + public_key).digest()
+
+
+def verify_proof(public_key, signature, message):
+    key = device_public_key(public_key)
+    if isinstance(key, Ed25519PublicKey):
+        key.verify(signature, message)
+    else:
+        der = utils.encode_dss_signature(int.from_bytes(signature[:32], "big"), int.from_bytes(signature[32:], "big"))
+        key.verify(der, message, ec.ECDSA(hashes.SHA256()))
 
 
 class ActivationStore:
@@ -90,7 +114,7 @@ class ActivationStore:
             raise ActivationError("not_owned")
 
     def begin(self, owner, product, public_key):
-        checked_id(owner, 16); checked_id(product, 16); checked_id(public_key, 32)
+        checked_id(owner, 16); checked_id(product, 16); device_public_key(public_key)
         with self._transaction() as db:
             self._require_ownership(db, owner, product)
             now = int(time.time())
@@ -107,7 +131,7 @@ class ActivationStore:
         if type(signature) is not bytes or len(signature) != 64:
             raise ValueError("invalid proof length")
         try:
-            Ed25519PublicKey.from_public_bytes(public_key).verify(signature, message)
+            verify_proof(public_key, signature, message)
         except (ValueError, InvalidSignature) as exc:
             raise ActivationError("invalid_proof") from exc
         with self._transaction() as db:

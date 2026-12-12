@@ -30,15 +30,19 @@ updates; never trust a key supplied alongside the file. Signer private keys
 must be isolated server-side and never present in clients or source control.
 
 ## Remaining security and UX work
-Device identity is a trusted input boundary, NOT yet a working device adapter.
+Device identity is a trusted input boundary. DeviceLicense.h adds verifyBound
+with fresh local possession proof and domain-separated Ed25519/P-256 identity.
+Use a trusted OS DeviceSigner implementation; the actual platform adapter is
+not implemented. The older digest-only verify API is a low-level primitive.
 Use platform-backed device keys where possible, prove local possession of the
 non-exportable key and bind the token to its public identity; investigate OS
 fallback and hardware replacement. Never trust an identity copied from the
 token, a DAW project, or arbitrary text. A modified client or compromised OS
 can defeat client-side enforcement; no absolute piracy guarantee.
-Account identity, verified checkout, ownership records, atomic two-slot
-issuance and idempotent activation, secure storage, offline transfer/recovery,
-rate limits, signing key management and audits are not implemented.
+The reference service now implements ownership, atomic two-slot issuance,
+retry, scoped one-time proof and provisional transfer limits. Account identity,
+verified checkout, secure storage, offline transfer/recovery UI, production
+rate limits, signing key management and tamper-evident audits remain pending.
 No production trust keys or accounts are provisioned.
 
 Verification is exclusively control/worker-thread work. Integrate a cached
