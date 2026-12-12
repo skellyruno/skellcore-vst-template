@@ -1,0 +1,47 @@
+name: Skell License qualification
+on:
+  pull_request:
+    paths:
+      - 'SkellCore/license/**'
+      - 'SkellCore/include/SkellCore/*License*.h'
+      - 'SkellCore/include/SkellCore/ActivationProof.h'
+      - 'SkellCore/include/SkellCore/WindowsDeviceSigner.h'
+      - 'SkellCore/tests/test_*license*.cpp'
+      - 'SkellCore/tests/test_windows_device_signer.cpp'
+      - 'SkellCore/tests/test_activation_proof.cpp'
+      - 'SkellCore/CMakeLists.txt'
+      - '.github/workflows/license-qualification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Configure Linux
+        if: runner.os == 'Linux'
+        run: cmake -S SkellCore -B build-license -DSKELLCORE_BUILD_LICENSE_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS='-Wall -Wextra -Werror -pedantic'
+      - name: Configure Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:ProgramFiles 'OpenSSL'
+          if (-not (Test-Path "$root\include\openssl\evp.h")) { throw 'OpenSSL SDK missing from runner' }
+          "$root\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          cmake -S SkellCore -B build-license -A x64 -DSKELLCORE_BUILD_LICENSE_TESTS=ON "-DOPENSSL_ROOT_DIR=$root"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile
+        run: cmake --build build-license --config Release --parallel 2
+      - name: Native tests (Windows software provider only, not TPM)
+        run: ctest --test-dir build-license --build-config Release --output-on-failure --no-tests=error

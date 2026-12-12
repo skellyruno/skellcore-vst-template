@@ -79,3 +79,13 @@ if(SKELLCORE_BUILD_BENCHMARKS)
   target_link_libraries(SkellCoreBenchmark PRIVATE SkellCore::DSP)
   add_test(NAME SkellCoreBenchmark COMMAND SkellCoreBenchmark)
 endif()
+
+# Licensing is never implicitly linked into existing or free builds.
+option(SKELLCORE_ENABLE_LICENSE "Build opt-in offline license verifier" OFF)
+option(SKELLCORE_BUILD_LICENSE_TESTS "Test offline license verifier" OFF)
+if(SKELLCORE_ENABLE_LICENSE OR SKELLCORE_BUILD_LICENSE_TESTS)
+  if(SKELLCORE_BUILD_LICENSE_TESTS)
+    enable_testing()
+  endif()
+  add_subdirectory(license)
+endif()
