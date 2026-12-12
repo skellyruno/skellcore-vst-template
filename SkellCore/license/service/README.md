@@ -67,3 +67,10 @@ downgrade resistance, published test vectors, differential and fuzz testing,
 timing review and backward compatibility. Separate research and release keys.
 Obfuscation is not cryptography. No experimental crypto in audio callbacks.
 Evaluate standard post-quantum signatures (NIST FIPS 204) independently.
+
+## Offline exchange and signer boundary
+
+See ../RELEASE_QUALIFICATION.md. The default online challenge remains 300
+seconds; explicit offline challenge lifetime is 24 hours. VerifiedSigner
+verifies issuer output against independently configured public key before
+commit. External transport, HSM and authorization are not implemented.

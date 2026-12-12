@@ -5,6 +5,7 @@ import sqlite3
 import struct
 import time
 import uuid
+from issuer import VerifiedSigner
 from contextlib import contextmanager
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -61,15 +62,21 @@ class ActivationStore:
     Software Ed25519 proof is not proof of hardware-backed key storage.
     """
     CHALLENGE_TTL = 300
+    OFFLINE_CHALLENGE_TTL = 86400
     MAX_PENDING = 8
     TRANSFER_WINDOW = 30 * 86400
     MAX_TRANSFERS = 3
 
     def __init__(self, path, signer, key_id):
-        if not isinstance(signer, Ed25519PrivateKey):
+        if not isinstance(signer, (Ed25519PrivateKey, VerifiedSigner)):
             raise TypeError("Ed25519 signer required")
         if type(key_id) is not int or not 0 < key_id < 2**32:
             raise ValueError("invalid signing key ID")
+        if isinstance(signer, Ed25519PrivateKey):
+            key = signer
+            signer = VerifiedSigner(key_id, key.public_key().public_bytes_raw(), lambda data: key.sign(data))
+        if signer.key_id != key_id:
+            raise ValueError("signer key ID mismatch")
         self.path, self.signer, self.key_id = path, signer, key_id
         with self._transaction() as db:
             db.execute("CREATE TABLE IF NOT EXISTS ownership (owner BLOB, product BLOB, PRIMARY KEY(owner, product))")
@@ -113,7 +120,10 @@ class ActivationStore:
         if not db.execute("SELECT 1 FROM ownership WHERE owner=? AND product=?", (owner, product)).fetchone():
             raise ActivationError("not_owned")
 
-    def begin(self, owner, product, public_key):
+    def begin(self, owner, product, public_key, *, offline=False):
+        if type(offline) is not bool:
+            raise ValueError("invalid offline mode")
+        ttl = self.OFFLINE_CHALLENGE_TTL if offline else self.CHALLENGE_TTL
         checked_id(owner, 16); checked_id(product, 16); device_public_key(public_key)
         with self._transaction() as db:
             self._require_ownership(db, owner, product)
@@ -123,7 +133,7 @@ class ActivationStore:
             if count >= self.MAX_PENDING:
                 raise ActivationError("challenge_limit")
             nonce = secrets.token_bytes(32)
-            db.execute("INSERT INTO challenge VALUES (?,?,?,?,?)", (nonce, owner, product, public_key, now+self.CHALLENGE_TTL))
+            db.execute("INSERT INTO challenge VALUES (?,?,?,?,?)", (nonce, owner, product, public_key, now+ttl))
             return nonce
 
     def activate(self, owner, product, public_key, nonce, signature):
