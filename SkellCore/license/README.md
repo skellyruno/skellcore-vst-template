@@ -32,8 +32,10 @@ must be isolated server-side and never present in clients or source control.
 ## Remaining security and UX work
 Device identity is a trusted input boundary. DeviceLicense.h adds verifyBound
 with fresh local possession proof and domain-separated Ed25519/P-256 identity.
-Use a trusted OS DeviceSigner implementation; the actual platform adapter is
-not implemented. The older digest-only verify API is a low-level primitive.
+Use a trusted OS DeviceSigner implementation. Windows CNG provider candidate
+and portable activation-proof builder are staged; Windows compilation, actual
+hardware protection and multi-user behavior remain unverified. See
+WINDOWS_DEVICE_QA.md. The older digest-only verify API is a low-level primitive.
 Use platform-backed device keys where possible, prove local possession of the
 non-exportable key and bind the token to its public identity; investigate OS
 fallback and hardware replacement. Never trust an identity copied from the
